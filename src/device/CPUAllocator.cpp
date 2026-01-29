@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
-
 namespace OwnTensor
 {
     void* CPUAllocator::allocate(size_t bytes)

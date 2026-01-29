@@ -29,7 +29,8 @@ TensorImpl::TensorImpl(intrusive_ptr<Storage> storage,
       stride_(stride),
       storage_offset_(offset),
       dtype_(dtype),
-      device_(device) {
+      device_(device),
+      base_impl_(nullptr) {
     // autograd_meta_ is nullptr - lazy allocation
     active_tensor_count_++;
 }

@@ -2,6 +2,7 @@
 #include "core/AutogradMeta.h"
 #include "ops/TensorOps.h"
 
+
 namespace OwnTensor {
 namespace autograd {
 
@@ -54,6 +55,10 @@ std::vector<Tensor> GradAccumulator::apply(std::vector<Tensor>&& grads) {
 
     // Leaf nodes don't propagate gradients further up the graph
     return {};
+}
+
+TensorImpl* GradAccumulator::leaf_impl() const {
+    return leaf_impl_;
 }
 
 } // namespace autograd

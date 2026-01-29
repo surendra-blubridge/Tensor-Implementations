@@ -130,6 +130,7 @@ public:
     TanhBackward(const Tensor& input);
     std::string name() const override { return "TanhBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+    const Tensor& saved_input() const { return saved_input_; }
 };
 
 // Ignoring inverse hyperbolic for now to verify basics quickly, but can add if requested.

@@ -56,6 +56,8 @@ Tensor gelu(const Tensor& x) {
             auto grad_fn = std::make_shared<GeLUBackward>(x);
             Tensor& x_mut = const_cast<Tensor&>(x);
             grad_fn->set_next_edge(0, get_grad_edge(x_mut));
+            grad_fn->set_output_meta(output.shape().dims, output.dtype(), device_to_int(output.device()));
+            grad_fn->set_output_tensor(output.unsafeGetTensorImpl());
             output.set_grad_fn(grad_fn);
             output.set_requires_grad(true);
         }
@@ -102,6 +104,8 @@ Tensor sigmoid(const Tensor& x) {
         auto grad_fn = std::make_shared<SigmoidBackward>(output);
         Tensor& x_mut = const_cast<Tensor&>(x);
         grad_fn->set_next_edge(0, get_grad_edge(x_mut));
+        grad_fn->set_output_meta(output.shape().dims, output.dtype(), device_to_int(output.device()));
+        grad_fn->set_output_tensor(output.unsafeGetTensorImpl());
         output.set_grad_fn(grad_fn);
         output.set_requires_grad(true);
     }
@@ -143,6 +147,8 @@ Tensor softmax(const Tensor& x, int64_t dim) {
         auto grad_fn = std::make_shared<SoftmaxBackward>(output, dim);
         Tensor& x_mut = const_cast<Tensor&>(x);
         grad_fn->set_next_edge(0, get_grad_edge(x_mut));
+        grad_fn->set_output_meta(output.shape().dims, output.dtype(), device_to_int(output.device()));
+        grad_fn->set_output_tensor(output.unsafeGetTensorImpl());
         output.set_grad_fn(grad_fn);
         output.set_requires_grad(true);
     }

@@ -2,6 +2,7 @@
 #include "ops/TensorOps.h"
 #include "ops/ScalarOps.h"
 #include "ops/helpers/ConditionalOps.h"
+#include <iostream>
 #include <stdexcept>
 
 #ifdef WITH_CUDA
@@ -277,8 +278,10 @@ std::vector<Tensor> SparseCrossEntropyLossBackward::apply(std::vector<Tensor>&& 
                 float softmax_val = exp_vals[c] / sum_exp;
                 float one_hot = (c == target_class) ? 1.0f : 0.0f;
                 grad_data[i * num_classes_ + c] = (softmax_val - one_hot) * scale;
+                std::cout << "  grad_logits[" << i << "," << c << "] = " << grad_data[i * num_classes_ + c] << std::endl;
             }
         }
+        std::cout << "SparseCrossEntropyLossBackward complete" << std::endl;
     } else {
         // CUDA: Use optimized CUDA kernel
         #ifdef WITH_CUDA

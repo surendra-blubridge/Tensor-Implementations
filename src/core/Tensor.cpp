@@ -99,6 +99,9 @@ namespace OwnTensor
             impl // Pass base_impl to keep original alive (for views)
         );
 
+        // CRITICAL FIX: Hold reference to base implementation to prevent use-after-free
+        impl_->set_base_impl(impl);
+
         if (impl->requires_grad()) {
             impl_->set_requires_grad(true);
         }

@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <queue>
 #include <stdexcept>
-#include <iostream>
+#include  "ops/UnaryOps/Reduction.h"
 #include <mutex>
 #include <condition_variable>
 #include <atomic>

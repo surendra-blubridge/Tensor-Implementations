@@ -6,6 +6,7 @@
 #include <string>
 #include <mutex>
 #include <atomic>
+#include "dtype/Dtype.h"
 
 namespace OwnTensor {
 
@@ -288,6 +289,21 @@ public:
      * which output this edge corresponds to.
      */
     uint32_t output_nr() const { return 0; }  // Default single output
+    
+    /**
+     * @brief Set/Get output metadata for graph capture/emission.
+     */
+    void set_output_meta(const std::vector<int64_t>& shape, Dtype dtype, int device = 0) {
+        output_shape_ = shape;
+        output_dtype_ = dtype;
+        output_device_ = device;
+    }
+    const std::vector<int64_t>& output_shape() const { return output_shape_; }
+    Dtype output_dtype() const { return output_dtype_; }
+    int output_device() const { return output_device_; }
+
+    void set_output_tensor(class TensorImpl* impl) { output_tensor_ = impl; }
+    class TensorImpl* output_tensor() const { return output_tensor_; }
 
 protected:
     /// Update topological number based on an edge
@@ -324,6 +340,12 @@ protected:
     
     /// Post-hooks executed after apply()
     std::vector<std::function<void(const variable_list&, const variable_list&)>> post_hooks_;
+
+    /// Output metadata for graph capture
+    std::vector<int64_t> output_shape_;
+    Dtype output_dtype_ = Dtype::Float32;
+    int output_device_ = 0;
+    class TensorImpl* output_tensor_ = nullptr;
 
 public:
     // =========================================================================

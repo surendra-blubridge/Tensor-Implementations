@@ -184,7 +184,7 @@ Tensor reduce_kernel(
                                 std::is_same_v<AccumulatorT, double>);
 
     // 3. Parallel execution
-    #pragma omp parallel for
+    // #pragma omp parallel for
     for (int64_t output_index = 0; output_index < num_slices; ++output_index) 
     {
           //  STACK-ALLOCATED BUFFER (no heap allocation)
@@ -732,7 +732,7 @@ Tensor dispatch_mean_kernel(const Tensor& input, const std::vector<int64_t>& nor
         }
         
         // Now divide each sum by its corresponding valid count
-        #pragma omp parallel for
+        // #pragma omp parallel for
         for (int64_t i = 0; i < static_cast<int64_t>(sum_result.numel()); ++i) {
             if (valid_counts[i] > 0) {
                 SumT val = static_cast<SumT>(sum_data[i]);
@@ -774,7 +774,7 @@ Tensor dispatch_mean_kernel(const Tensor& input, const std::vector<int64_t>& nor
             divisor = static_cast<SumT>(reduced_count);
         }
         
-        #pragma omp parallel for
+        // #pragma omp parallel for
         for (int64_t i = 0; i < static_cast<int64_t>(sum_result.numel()); ++i) {
             SumT val = static_cast<SumT>(sum_data[i]);
             val /= divisor;
@@ -800,7 +800,7 @@ Tensor dispatch_mean_kernel(const Tensor& input, const std::vector<int64_t>& nor
         //     Tensor final_output({output_shape}, TensorOptions().with_dtype(input.dtype()).with_req_grad(false));
         //     T* final_output_data = final_output.data<T>();
             
-        //     #pragma omp parallel for
+        //     // #pragma omp parallel for
         //     for (int64_t i = 0; i < static_cast<int64_t>(sum_result.numel()); ++i) {
         //         // Safe conversion from SumT (double) back to output type (T)
         //         if constexpr (std::is_same_v<T, float16_t>) {
