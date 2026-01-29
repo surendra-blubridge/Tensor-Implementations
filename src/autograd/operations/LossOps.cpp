@@ -302,8 +302,6 @@ Tensor sparse_cross_entropy_loss(const Tensor& logits, const Tensor& targets) {
                     num_classes,
                     0
                 );
-            } else {
-                throw std::runtime_error("sparse_cross_entropy_loss: unsupported target dtype for CUDA");
             }
         } else {
             throw std::runtime_error("sparse_cross_entropy_loss: only Float32 supported for CUDA forward pass");

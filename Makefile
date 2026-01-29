@@ -9,12 +9,6 @@ LIBDIR := lib
 TARGET_A := $(LIBDIR)/libtensor.a
 TARGET_SO := $(LIBDIR)/libtensor.so
 
-# MLIR/LLVM Configuration (Adjust paths as needed)
-MLIR_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/mlir
-LLVM_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/llvm
-LLVM_BUILD_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/build
-NOVA_DIR = $(CURDIR)/Nova-Compiler
-
 # =============================================================================
 # CUDA auto-detection (Ubuntu + Arch portable)
 # =============================================================================
@@ -28,6 +22,12 @@ CUDA_ROOT := $(shell dirname $(shell dirname $(CUDA_NVCC)))
 CUDA_INC  := $(CUDA_ROOT)/include
 CUDA_LIB  := $(CUDA_ROOT)/lib64
 
+
+# MLIR/LLVM Configuration (Adjust paths as needed)
+MLIR_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/mlir
+LLVM_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/llvm
+LLVM_BUILD_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/build
+NOVA_DIR = $(CURDIR)/Nova-Compiler
 
 CPPFLAGS = -Iinclude -I$(MLIR_DIR)/include -I$(LLVM_DIR)/include -I$(LLVM_BUILD_DIR)/include -I$(LLVM_BUILD_DIR)/tools/mlir/include -I$(NOVA_DIR)/include -I$(NOVA_DIR)/build/include -I$(CUDA_INC) -DWITH_CUDA 
 CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -Wno-unused-parameter -g -O3 -fopenmp

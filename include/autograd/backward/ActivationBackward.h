@@ -21,7 +21,6 @@ public:
     
     std::string name() const override { return "ReluBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
-
     const Tensor& saved_input() const { return saved_input_; }
     void release_saved_variables() override { saved_input_ = Tensor(); }
 };
@@ -41,7 +40,6 @@ public:
     
     std::string name() const override { return "GeLUBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
-
     const Tensor& saved_input() const { return saved_input_; }
     void release_saved_variables() override { saved_input_ = Tensor(); }
 };
@@ -61,7 +59,6 @@ public:
     
     std::string name() const override { return "SigmoidBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
-
     const Tensor& saved_output() const { return saved_output_; }
     void release_saved_variables() override { saved_output_ = Tensor(); }
 };
@@ -82,7 +79,6 @@ public:
     
     std::string name() const override { return "SoftmaxBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
-
     const Tensor& saved_output() const { return saved_output_; }
     int64_t dim() const { return dim_; }
     void release_saved_variables() override { saved_output_ = Tensor(); }

@@ -5,6 +5,7 @@
 #ifdef WITH_CUDA
 #include "ops/LinearKernels.cuh"
 #endif
+#include "autograd/backward/LinearBackward.h"
 #include "ops/Kernels.h"
 #include "ops/TensorOps.h"
 #include <algorithm>
