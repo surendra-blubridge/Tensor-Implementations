@@ -7,10 +7,30 @@
 #include "ops/UnaryOps/Exponents.h"
 #include "ops/UnaryOps/Arithmetics.h"
 
+#ifdef WITH_CUDA
+#include "ops/helpers/LossKernels.h"
+#endif
+
 namespace OwnTensor {
 namespace autograd {
 
 Tensor mse_loss(const Tensor& predictions, const Tensor& targets) {
+    if (predictions.device().is_cuda() && predictions.dtype() == Dtype::Float32) {
+         Tensor result = Tensor::zeros(Shape{{1}}, TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()));
+         cuda::mse_loss_forward_cuda(predictions.data<float>(), targets.data<float>(), result.data<float>(), predictions.numel());
+         
+         if (predictions.requires_grad()) {
+             auto grad_fn = std::make_shared<MSELossBackward>(predictions, targets, predictions.numel());
+             Tensor& pred_mut = const_cast<Tensor&>(predictions);
+             grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+             grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+             grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
+             result.set_grad_fn(grad_fn);
+             result.set_requires_grad(true);
+         }
+         return result;
+    }
+
     // Forward: mean((pred - target)^2)
     Tensor diff = predictions - targets;
     Tensor sq_diff = OwnTensor::pow(diff, 2, 0);
@@ -31,6 +51,22 @@ Tensor mse_loss(const Tensor& predictions, const Tensor& targets) {
 }
 
 Tensor mae_loss(const Tensor& predictions, const Tensor& targets) {
+    if (predictions.device().is_cuda() && predictions.dtype() == Dtype::Float32) {
+         Tensor result = Tensor::zeros(Shape{{1}}, TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()));
+         cuda::mae_loss_forward_cuda(predictions.data<float>(), targets.data<float>(), result.data<float>(), predictions.numel());
+         
+         if (predictions.requires_grad()) {
+             auto grad_fn = std::make_shared<MAELossBackward>(predictions, targets, predictions.numel());
+             Tensor& pred_mut = const_cast<Tensor&>(predictions);
+             grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+             grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+             grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
+             result.set_grad_fn(grad_fn);
+             result.set_requires_grad(true);
+         }
+         return result;
+    }
+
     // Forward: mean(|pred - target|)
     Tensor diff = predictions - targets;
     Tensor abs_diff = OwnTensor::abs(diff, 0);
@@ -51,6 +87,22 @@ Tensor mae_loss(const Tensor& predictions, const Tensor& targets) {
 }
 
 Tensor binary_cross_entropy(const Tensor& predictions, const Tensor& targets) {
+    if (predictions.device().is_cuda() && predictions.dtype() == Dtype::Float32) {
+         Tensor result = Tensor::zeros(Shape{{1}}, TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()));
+         cuda::bce_loss_forward_cuda(predictions.data<float>(), targets.data<float>(), result.data<float>(), predictions.numel());
+         
+         if (predictions.requires_grad()) {
+             auto grad_fn = std::make_shared<BCELossBackward>(predictions, targets, predictions.numel());
+             Tensor& pred_mut = const_cast<Tensor&>(predictions);
+             grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+             grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+             grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
+             result.set_grad_fn(grad_fn);
+             result.set_requires_grad(true);
+         }
+         return result;
+    }
+
     float epsilon_val = 1e-7f;
     Tensor epsilon = Tensor::full(predictions.shape(), 
         TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()), epsilon_val);
@@ -85,6 +137,32 @@ Tensor binary_cross_entropy(const Tensor& predictions, const Tensor& targets) {
 }
 
 Tensor categorical_cross_entropy(const Tensor& predictions, const Tensor& targets) {
+    if (predictions.device().is_cuda() && predictions.dtype() == Dtype::Float32) {
+         Tensor result = Tensor::zeros(Shape{{1}}, TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()));
+         
+         int64_t num_classes = predictions.shape().dims.back();
+         int64_t batch_size = predictions.numel() / num_classes;
+         
+         cuda::categorical_cross_entropy_forward_cuda(
+             predictions.data<float>(),
+             targets.data<float>(),
+             result.data<float>(),
+             batch_size, num_classes
+         );
+         
+         // Build graph if predictions require grad
+         if (predictions.requires_grad()) {
+             auto grad_fn = std::make_shared<CCELossBackward>(predictions, targets, predictions.numel());
+             Tensor& pred_mut = const_cast<Tensor&>(predictions);
+             grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+             grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+             grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
+             result.set_grad_fn(grad_fn);
+             result.set_requires_grad(true);
+         }
+         return result;
+    }
+
     float epsilon_val = 1e-7f;
     Tensor epsilon = Tensor::full(predictions.shape(), 
         TensorOptions().with_dtype(predictions.dtype()).with_device(predictions.device()), epsilon_val);
@@ -190,34 +268,55 @@ Tensor sparse_cross_entropy_loss(const Tensor& logits, const Tensor& targets) {
             total_loss += loss_i;
         }
     } else {
-        // CUDA: transfer to CPU for computation
-        Tensor logits_cpu = logits_2d.to_cpu();
-        Tensor targets_cpu = targets_1d.to_cpu();
+        // CUDA: Use optimized CUDA kernel
+        #ifdef WITH_CUDA
+        // Allocate output tensor on GPU for total loss
+        Tensor loss_tensor = Tensor::zeros(Shape{{1}}, opts);
         
-        const float* logits_data = logits_cpu.data<float>();
-        
-        for (int64_t i = 0; i < batch_size; ++i) {
-            float max_val = logits_data[i * num_classes];
-            for (int64_t c = 1; c < num_classes; ++c) {
-                max_val = std::max(max_val, logits_data[i * num_classes + c]);
+        // Dispatch based on dtype
+        if (logits_2d.dtype() == Dtype::Float32) {
+            if (targets_1d.dtype() == Dtype::UInt16) {
+                cuda::sparse_cross_entropy_forward_cuda<float, uint16_t>(
+                    logits_2d.data<float>(),
+                    targets_1d.data<uint16_t>(),
+                    loss_tensor.data<float>(),
+                    batch_size,
+                    num_classes,
+                    0  // default stream
+                );
+            } else if (targets_1d.dtype() == Dtype::Int64) {
+                cuda::sparse_cross_entropy_forward_cuda<float, int64_t>(
+                    logits_2d.data<float>(),
+                    targets_1d.data<int64_t>(),
+                    loss_tensor.data<float>(),
+                    batch_size,
+                    num_classes,
+                    0
+                );
+            } else if (targets_1d.dtype() == Dtype::Int32) {
+                cuda::sparse_cross_entropy_forward_cuda<float, int32_t>(
+                    logits_2d.data<float>(),
+                    targets_1d.data<int32_t>(),
+                    loss_tensor.data<float>(),
+                    batch_size,
+                    num_classes,
+                    0
+                );
+            } else {
+                throw std::runtime_error("sparse_cross_entropy_loss: unsupported target dtype for CUDA");
             }
-            
-            float sum_exp = 0.0f;
-            for (int64_t c = 0; c < num_classes; ++c) {
-                sum_exp += std::exp(logits_data[i * num_classes + c] - max_val);
-            }
-            float log_sum_exp = max_val + std::log(sum_exp);
-            
-            int64_t target_class = 0;
-            if (targets_cpu.dtype() == Dtype::Int64) {
-                target_class = targets_cpu.data<int64_t>()[i];
-            } else if (targets_cpu.dtype() == Dtype::UInt16) {
-                target_class = static_cast<int64_t>(targets_cpu.data<uint16_t>()[i]);
-            }
-            
-            float loss_i = log_sum_exp - logits_data[i * num_classes + target_class];
-            total_loss += loss_i;
+        } else {
+            throw std::runtime_error("sparse_cross_entropy_loss: only Float32 supported for CUDA forward pass");
         }
+        
+        // No sync needed - loss stays on GPU, gets transferred to CPU only when needed for logging
+        // Read loss value directly for the result tensor (will sync at cudaMemcpy)
+        float h_loss;
+        cudaMemcpy(&h_loss, loss_tensor.data<float>(), sizeof(float), cudaMemcpyDeviceToHost);
+        total_loss = h_loss;
+        #else
+        throw std::runtime_error("CUDA not available but tensor is on CUDA device");
+        #endif
     }
     
     // Average loss

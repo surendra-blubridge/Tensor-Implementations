@@ -1,0 +1,3 @@
+[submodule "Nova-Compiler"]
+	path = Nova-Compiler
+	url = https://github.com/AdwaidSuresh123/Nova-Compiler.git

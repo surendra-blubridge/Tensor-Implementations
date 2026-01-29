@@ -9,111 +9,12 @@
 #include "core/AutogradMeta.h"
 #include "core/Shape.h"
 #include "core/Stride.h"
+#include "core/IntrusivePtr.h"
 
 namespace OwnTensor {
 
 // Forward declarations
 class Tensor;
-
-// ============================================================================
-// Intrusive Reference Counting Infrastructure
-// ============================================================================
-
-/**
- * Base class for intrusive reference counting
- * Objects inheriting from this can be used with intrusive_ptr
- */
-class intrusive_ptr_target {
-protected:
-    mutable std::atomic<size_t> refcount_{0};
-    
-public:
-    virtual ~intrusive_ptr_target() = default;
-    
-    void add_ref() const {
-        ++refcount_;
-    }
-    
-    void release() const {
-        if (--refcount_ == 0) {
-            delete this;
-        }
-    }
-    
-    size_t use_count() const {
-        return refcount_.load();
-    }
-    
-    // Override to perform custom cleanup
-    virtual void release_resources() {}
-};
-
-/**
- * Intrusive smart pointer implementation
- * More efficient than shared_ptr for frequently copied objects
- */
-template<typename T>
-class intrusive_ptr {
-private:
-    T* ptr_;
-    
-public:
-    intrusive_ptr() : ptr_(nullptr) {}
-    
-    explicit intrusive_ptr(T* p) : ptr_(p) {
-        if (ptr_) ptr_->add_ref();
-    }
-    
-    intrusive_ptr(const intrusive_ptr& other) : ptr_(other.ptr_) {
-        if (ptr_) ptr_->add_ref();
-    }
-    
-    intrusive_ptr(intrusive_ptr&& other) noexcept : ptr_(other.ptr_) {
-        other.ptr_ = nullptr;
-    }
-    
-    ~intrusive_ptr() {
-        if (ptr_) ptr_->release();
-    }
-    
-    intrusive_ptr& operator=(const intrusive_ptr& other) {
-        if (ptr_ != other.ptr_) {
-            if (ptr_) ptr_->release();
-            ptr_ = other.ptr_;
-            if (ptr_) ptr_->add_ref();
-        }
-        return *this;
-    }
-    
-    intrusive_ptr& operator=(intrusive_ptr&& other) noexcept {
-        if (this != &other) {
-            if (ptr_) ptr_->release();
-            ptr_ = other.ptr_;
-            other.ptr_ = nullptr;
-        }
-        return *this;
-    }
-    
-    T* get() const { return ptr_; }
-    T* operator->() const { return ptr_; }
-    T& operator*() const { return *ptr_; }
-    explicit operator bool() const { return ptr_ != nullptr; }
-    
-    void reset() {
-        if (ptr_) {
-            ptr_->release();
-            ptr_ = nullptr;
-        }
-    }
-};
-
-/**
- * Factory function to create intrusive_ptr
- */
-template<typename T, typename... Args>
-intrusive_ptr<T> make_intrusive(Args&&... args) {
-    return intrusive_ptr<T>(new T(std::forward<Args>(args)...));
-}
 
 // ============================================================================
 // Version Counter for In-Place Operations
@@ -161,9 +62,10 @@ public:
  */
 class TensorImpl : public intrusive_ptr_target {
 private:
-    Storage storage_;                                      // Underlying data storage
+    intrusive_ptr<Storage> storage_;                       // Shared storage
     std::unique_ptr<AutogradMetaInterface> autograd_meta_; // Autograd metadata (lazy)
     VariableVersion version_counter_;                      // Version for in-place ops
+    intrusive_ptr<TensorImpl> base_impl_;                  // Original tensor if this is a view
     
     // Tensor metadata
     Shape shape_;                                // Tensor dimensions
@@ -172,31 +74,31 @@ private:
     Dtype dtype_;                                // Data type
     DeviceIndex device_;                         // Device location
     
-    // View support: hold reference to base implementation to keep storage alive
-    intrusive_ptr<TensorImpl> base_impl_;
-
+    
 public:
     // ========================================================================
     // Constructors
     // ========================================================================
     
     /**
-     * Constructor: Create TensorImpl with existing Storage
+     * Constructor: Create TensorImpl with shared Storage
      * Used for creating views that share storage
      * 
-     * @param storage Storage to use (moved)
+     * @param storage Storage to share
      * @param shape Tensor shape
      * @param stride Tensor strides
      * @param offset Offset into storage
      * @param dtype Data type
      * @param device Device location
+     * @param base_impl Original TensorImpl to keep alive
      */
-    TensorImpl(Storage&& storage,
+    TensorImpl(intrusive_ptr<Storage> storage,
                const Shape& shape,
                const Stride& stride,
                int64_t offset,
                Dtype dtype,
-               DeviceIndex device);
+               DeviceIndex device,
+               intrusive_ptr<TensorImpl> base_impl = {});
     
     /**
      * Constructor: Create TensorImpl and allocate new Storage
@@ -225,8 +127,11 @@ public:
     // Storage Access
     // ========================================================================
     
-    const Storage& storage() const { return storage_; }
-    Storage& mutable_storage() { return storage_; }
+    const Storage& storage() const { return *storage_; }
+    Storage& mutable_storage() { return *storage_; }
+    
+    // Direct access to storage pointer if needed
+    intrusive_ptr<Storage> storage_ptr() const { return storage_; }
     
     // ========================================================================
     // Metadata Accessors
@@ -391,6 +296,12 @@ public:
      * Release resources (called when refcount reaches 0)
      */
     void release_resources() override;
+
+    // ========================================================================
+    // Debugging / Memory Tracking
+    // ========================================================================
+    static std::atomic<int64_t> active_tensor_count_;
+    static int64_t get_active_count() { return active_tensor_count_.load(); }
 };
 
 } // namespace OwnTensor

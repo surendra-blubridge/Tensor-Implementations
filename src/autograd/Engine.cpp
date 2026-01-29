@@ -3,113 +3,173 @@
 #include "core/AutogradMeta.h"
 #include "core/TensorImpl.h"
 #include "ops/TensorOps.h"
+#include "utils/ThreadPool.h"
 #include <algorithm>
 #include <unordered_set>
+#include <unordered_map>
 #include <queue>
 #include <stdexcept>
-#include "ops/UnaryOps/Reduction.h"
+#include  "ops/UnaryOps/Reduction.h"
+#include <mutex>
+#include <condition_variable>
+#include <atomic>
+
 namespace OwnTensor {
 namespace autograd {
 
+// =============================================================================
+// Execution Mode Configuration
+// =============================================================================
+namespace {
+    // Global execution mode (default: SEQUENTIAL for determinism and debugging)
+    ExecutionMode g_execution_mode = ExecutionMode::SEQUENTIAL;
+    std::mutex g_mode_mutex;
+}
+
+ExecutionMode get_execution_mode() {
+    std::lock_guard<std::mutex> lock(g_mode_mutex);
+    return g_execution_mode;
+}
+
+void set_execution_mode(ExecutionMode mode) {
+    std::lock_guard<std::mutex> lock(g_mode_mutex);
+    g_execution_mode = mode;
+}
+
+// =============================================================================
+// Gradient Vector Pool
+// =============================================================================
+class GradientVectorPool {
+    std::vector<std::vector<Tensor>> pool_;
+    std::mutex mutex_;
+    
+public:
+    static GradientVectorPool& instance() {
+        static GradientVectorPool pool;
+        return pool;
+    }
+
+    std::vector<Tensor> acquire() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!pool_.empty()) {
+            std::vector<Tensor> vec = std::move(pool_.back());
+            pool_.pop_back();
+            return vec;
+        }
+        std::vector<Tensor> vec;
+        vec.reserve(4);
+        return vec;
+    }
+
+    void release(std::vector<Tensor>&& vec) {
+        vec.clear();
+        std::lock_guard<std::mutex> lock(mutex_);
+        pool_.push_back(std::move(vec));
+    }
+};
+
+// =============================================================================
+// Topological Sort (Optimized)
+// =============================================================================
 std::vector<std::shared_ptr<Node>> topological_sort(const Tensor& root) {
     std::vector<std::shared_ptr<Node>> result;
     std::unordered_set<Node*> visited;
-    std::unordered_map<Node*, int> in_degree;
-    
-    // Get root's grad_fn
     auto root_fn = root.grad_fn();
-    if (!root_fn) {
-        return result;  // Leaf tensor, no graph to traverse
+    if (!root_fn) return result;
+    
+    // Iterative Post-Order DFS
+    std::vector<std::shared_ptr<Node>> stack;
+    
+    struct Frame {
+        std::shared_ptr<Node> node;
+        size_t next_edge_idx = 0;
+    };
+    
+    std::vector<Frame> call_stack;
+    if (root_fn) {
+        call_stack.push_back({root_fn, 0});
+        visited.insert(root_fn.get());
     }
     
-    // BFS to build in-degree map
-    std::queue<std::shared_ptr<Node>> queue;
-    queue.push(root_fn);
-    visited.insert(root_fn.get());
-    in_degree[root_fn.get()] = 0;
-    
-    while (!queue.empty()) {
-        auto node = queue.front();
-        queue.pop();
+    while (!call_stack.empty()) {
+        auto& frame = call_stack.back();
+        auto node = frame.node;
         
-        for (const auto& edge : node->next_edges()) {
-            if (edge.is_valid()) {
-                auto next_node = edge.function;
-                if (visited.find(next_node.get()) == visited.end()) {
-                    visited.insert(next_node.get());
-                    queue.push(next_node);
-                    in_degree[next_node.get()] = 0;
-                }
-                in_degree[next_node.get()]++;
-            }
-        }
-    }
-    
-    // Kahn's algorithm for topological sort
-    std::queue<std::shared_ptr<Node>> zero_in_degree;
-    zero_in_degree.push(root_fn);
-    
-    while (!zero_in_degree.empty()) {
-        auto node = zero_in_degree.front();
-        zero_in_degree.pop();
-        result.push_back(node);
+        bool pushed_child = false;
+        const auto& edges = node->next_edges();
         
-        for (const auto& edge : node->next_edges()) {
+        while (frame.next_edge_idx < edges.size()) {
+            const auto& edge = edges[frame.next_edge_idx];
+            frame.next_edge_idx++;
+            
             if (edge.is_valid()) {
-                auto next_node = edge.function;
-                in_degree[next_node.get()]--;
-                if (in_degree[next_node.get()] == 0) {
-                    zero_in_degree.push(next_node);
+                if (visited.find(edge.function.get()) == visited.end()) {
+                    visited.insert(edge.function.get());
+                    call_stack.push_back({edge.function, 0});
+                    pushed_child = true;
+                    break;
                 }
             }
         }
+        
+        if (!pushed_child) {
+            result.push_back(node);
+            call_stack.pop_back();
+        }
     }
     
-    // Reverse for backward order (leaves to root)
-    // std::reverse(result.begin(), result.end());  // already done by kahns alg itself 
-    
+    std::reverse(result.begin(), result.end());
     return result;
 }
 
-void backward(const Tensor& root, const Tensor* grad_output) {
-    // Validate
-    if (!root.requires_grad()) {
-        throw std::runtime_error("backward: tensor does not require gradients");
-    }
+// =============================================================================
+// Backward Engine
+// =============================================================================
+
+// Execution State for a single node
+struct NodeTask {
+    std::mutex mutex;
+    std::unordered_map<uint32_t, std::vector<Tensor>> input_grads_map;
+    int dependencies = 0;
+    bool scheduled = false;
+    uint32_t max_output_nr = 0;
+
+    NodeTask() = default;
+};
+
+// Shared Context for the entire Backward Pass
+struct BackwardContext {
+    std::mutex state_mutex;
+    std::condition_variable cv;
+    std::atomic<int> active_tasks{0};
     
-    // For scalar tensors, grad_output can be omitted
-    bool is_scalar = root.ndim() == 0 || root.numel() == 1;
+    // Map Node* -> NodeTask
+    // Access to this map is read-only during execution
+    std::unordered_map<Node*, std::unique_ptr<NodeTask>> graph_tasks;
     
-    // Initialize root gradient
-    Tensor root_grad;
-    if (grad_output) {
-        root_grad = *grad_output;
-    } else if (is_scalar) {
-        root_grad = Tensor::ones(root.shape(), TensorOptions()
-            .with_dtype(root.dtype())
-            .with_device(root.device()));
-    } else {
-        throw std::runtime_error(
-            "backward: grad_output must be specified for non-scalar tensors");
-    }
-    
-    // Topological sort
-    auto nodes = topological_sort(root);
-    
-    // Gradient accumulation map
-    std::unordered_map<Node*, std::vector<Tensor>> grad_map;
-    
-    // Initialize root gradient
+    // Thread Pool (Static)
+    // We refer to utils::ThreadPool
+};
+
+// =============================================================================
+// Sequential Backward Implementation
+// =============================================================================
+
+/**
+ * @brief Sequential backward pass with dependency-based execution.
+ * 
+ * Executes nodes in topological order when all dependencies are satisfied.
+ * Single-threaded, deterministic execution.
+ */
+void backward_sequential(const Tensor& root, const Tensor& root_grad) {
     auto root_fn = root.grad_fn();
-    if (root_fn) {
-        grad_map[root_fn.get()] = {root_grad};
-    } else {
-        // Root is a leaf - accumulate directly
+    
+    // Handle Leaf Root case
+    if (!root_fn) {
         if (root.unsafeGetTensorImpl()->has_autograd_meta()) {
             auto* meta = static_cast<AutogradMeta*>(
                 root.unsafeGetTensorImpl()->autograd_meta());
             if (meta->has_grad()) {
-                // Accumulate
                 Tensor& existing_grad = meta->mutable_grad(root.unsafeGetTensorImpl());
                 Tensor new_grad = operator+(existing_grad, root_grad);
                 meta->set_grad(new_grad);
@@ -119,62 +179,301 @@ void backward(const Tensor& root, const Tensor* grad_output) {
         }
         return;
     }
+
+    // Step 1: Build graph and initialize dependency counters
+    struct SequentialNodeTask {
+        std::unordered_map<uint32_t, std::vector<Tensor>> input_grads_map;
+        int dependencies = 0;
+        uint32_t max_output_nr = 0;
+    };
     
-    grad_map[root_fn.get()] = {root_grad};
-
-    // Process nodes in topological order
-    for (const auto& node : nodes) {
-        Node* node_ptr = node.get();
+    std::unordered_map<Node*, SequentialNodeTask> graph_tasks;
+    std::vector<Node*> bfs_queue;
+    
+    bfs_queue.push_back(root_fn.get());
+    graph_tasks[root_fn.get()] = SequentialNodeTask();
+    
+    size_t head = 0;
+    while (head < bfs_queue.size()) {
+        Node* node = bfs_queue[head++];
         
-        // Check if this node has any gradients to process
-        auto it = grad_map.find(node_ptr);
-        if (it == grad_map.end() || it->second.empty()) {
-            continue;  // No gradients for this node
-        }
-        
-        // Sum all gradients for this node
-        auto& node_grads = it->second;
-        Tensor grad = node_grads[0];
-        for (size_t i = 1; i < node_grads.size(); ++i) {
-            grad = operator+(grad, node_grads[i]);
-        }
-        
-        // Apply backward function (operator() handles hooks)
-        std::vector<Tensor> input_grads = (*node_ptr)({grad});
-
-        // Distribute gradients to next edges
-        const auto& edges = node_ptr->next_edges();
-        for (size_t i = 0; i < edges.size() && i < input_grads.size(); ++i) {
-            if (!edges[i].is_valid()) {
-                continue;
+        for (const auto& edge : node->next_edges()) {
+            if (edge.is_valid()) {
+                Node* next_node = edge.function.get();
+                
+                if (graph_tasks.count(next_node) == 0) {
+                    // First time seeing this node
+                    bfs_queue.push_back(next_node);
+                    // Explicitly create the task to ensure it exists for subsequent lookups
+                    graph_tasks[next_node] = SequentialNodeTask();
+                }
+                
+                // Now safe to access
+                auto& task = graph_tasks[next_node];
+                task.dependencies++;
+                if (edge.input_nr > task.max_output_nr) {
+                    task.max_output_nr = edge.input_nr;
+                }
             }
-            
-            auto next_fn = edges[i].function;
-            grad_map[next_fn.get()].push_back(input_grads[i]);
         }
     }
-        for (auto& [node_ptr, grads] : grad_map) {
-        if (grads.empty()) continue;
+    
+    // Step 2: Initialize root gradient
+    {
+        auto& task = graph_tasks[root_fn.get()];
+        uint32_t slot = root.output_nr();
+        task.input_grads_map[slot].push_back(root_grad);
+        if (slot > task.max_output_nr) task.max_output_nr = slot;
+    }
+    
+    // Step 3: Ready queue - nodes with zero dependencies
+    std::queue<Node*> ready_queue;
+    ready_queue.push(root_fn.get());
+    
+
+
+    // Step 4: Execute nodes in dependency order
+    int executed_nodes = 0;
+    while (!ready_queue.empty()) {
+        Node* node = ready_queue.front();
+        ready_queue.pop();
+        executed_nodes++;
         
-        // Check if already processed (was in nodes list)
-        bool was_processed = false;
-        for (const auto& node : nodes) {
-            if (node.get() == node_ptr) {
-                was_processed = true;
-                break;
+
+        
+        SequentialNodeTask& task = graph_tasks.at(node);
+        
+        // Aggregate gradients for this node
+        variable_list node_inputs;
+        node_inputs.resize(task.max_output_nr + 1);
+        bool has_grad = false;
+        
+        for (auto& [slot, grads] : task.input_grads_map) {
+            if (!grads.empty()) {
+                Tensor sum = grads[0];
+                for (size_t i = 1; i < grads.size(); ++i) {
+                    sum = operator+(sum, grads[i]);
+                }
+                node_inputs[slot] = sum;
+                has_grad = true;
+            }
+        }
+        task.input_grads_map.clear();
+        
+        if (has_grad) {
+            // Execute node's backward function
+            variable_list input_grads = (*node)(std::move(node_inputs));
+            node->release_saved_variables();
+            
+            // Propagate gradients to next nodes
+            const auto& edges = node->next_edges();
+            for (size_t i = 0; i < edges.size() && i < input_grads.size(); ++i) {
+                if (!edges[i].is_valid()) continue;
+                
+                Node* next_node = edges[i].function.get();
+                uint32_t slot = edges[i].input_nr;
+                Tensor& out_grad = input_grads[i];
+                
+                SequentialNodeTask& next_task = graph_tasks.at(next_node);
+                
+                // Add gradient to next node
+                if (out_grad.is_valid()) {
+                    next_task.input_grads_map[slot].push_back(std::move(out_grad));
+                    if (slot > next_task.max_output_nr) next_task.max_output_nr = slot;
+                }
+                
+                // Decrement dependency counter
+                next_task.dependencies--;
+                
+                // If all dependencies satisfied, add to ready queue
+                if (next_task.dependencies == 0) {
+                    ready_queue.push(next_node);
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// Parallel Backward Implementation
+// =============================================================================
+
+void backward_parallel(const Tensor& root, const Tensor& root_grad) {
+    auto root_fn = root.grad_fn();
+    
+    // Handle Leaf Root case
+    if (!root_fn) {
+        if (root.unsafeGetTensorImpl()->has_autograd_meta()) {
+            auto* meta = static_cast<AutogradMeta*>(
+                root.unsafeGetTensorImpl()->autograd_meta());
+            if (meta->has_grad()) {
+                Tensor& existing_grad = meta->mutable_grad(root.unsafeGetTensorImpl());
+                Tensor new_grad = operator+(existing_grad, root_grad);
+                meta->set_grad(new_grad);
+            } else {
+                meta->set_grad(root_grad);
+            }
+        }
+        return;
+    }
+
+    // Discover Graph and Setup (same as before)
+    auto ctx = std::make_shared<BackwardContext>();
+    std::vector<Node*> bfs_queue;
+    
+    bfs_queue.push_back(root_fn.get());
+    ctx->graph_tasks[root_fn.get()] = std::make_unique<NodeTask>();
+    
+    size_t head = 0;
+    while(head < bfs_queue.size()) {
+        Node* node = bfs_queue[head++];
+        
+        for (const auto& edge : node->next_edges()) {
+            if (edge.is_valid()) {
+                Node* next_node = edge.function.get();
+                
+                auto& task = ctx->graph_tasks[next_node];
+                if (!task) {
+                    task = std::make_unique<NodeTask>();
+                    bfs_queue.push_back(next_node);
+                }
+                task->dependencies++;
+                if (edge.input_nr > task->max_output_nr) {
+                    task->max_output_nr = edge.input_nr;
+                }
+            }
+        }
+    }
+
+    // Execution Setup
+    static utils::ThreadPool thread_pool(std::thread::hardware_concurrency());
+    
+    // Seed root gradient
+    {
+        auto& task = ctx->graph_tasks[root_fn.get()];
+        uint32_t slot = root.output_nr();
+        task->input_grads_map[slot].push_back(root_grad);
+        if (slot > task->max_output_nr) task->max_output_nr = slot;
+    }
+    
+    // Task Functor for parallel execution
+    struct TaskFunctor {
+        std::shared_ptr<BackwardContext> ctx;
+        Node* node;
+        
+        void operator()() {
+            NodeTask* task = ctx->graph_tasks.at(node).get();
+            
+            variable_list node_inputs;
+            bool has_grad = false;
+            {
+                std::lock_guard<std::mutex> lock(task->mutex);
+                node_inputs.resize(task->max_output_nr + 1);
+                for (auto& [slot, grads] : task->input_grads_map) {
+                    if (!grads.empty()) {
+                        Tensor sum = grads[0];
+                        for (size_t i = 1; i < grads.size(); ++i) {
+                            sum = operator+(sum, grads[i]);
+                        }
+                        node_inputs[slot] = sum;
+                        has_grad = true;
+                    }
+                }
+                task->input_grads_map.clear();
+            }
+            
+            if (has_grad) {
+                variable_list input_grads = (*node)(std::move(node_inputs));
+                node->release_saved_variables();
+                
+                const auto& edges = node->next_edges();
+                for (size_t i = 0; i < edges.size() && i < input_grads.size(); ++i) {
+                    if (!edges[i].is_valid()) continue;
+                    
+                    Node* next_node = edges[i].function.get();
+                    uint32_t slot = edges[i].input_nr;
+                    Tensor& out_grad = input_grads[i];
+                    
+                    NodeTask* next_task = ctx->graph_tasks.at(next_node).get();
+                    bool ready = false;
+                    {
+                        std::lock_guard<std::mutex> lock(next_task->mutex);
+                        if (out_grad.is_valid()) {
+                           next_task->input_grads_map[slot].push_back(std::move(out_grad));
+                           if (slot > next_task->max_output_nr) next_task->max_output_nr = slot;
+                        }
+                        next_task->dependencies--;
+                        if (next_task->dependencies == 0 && !next_task->scheduled) {
+                            next_task->scheduled = true;
+                            ready = true;
+                        }
+                    }
+                    
+                    if (ready) {
+                        schedule(ctx, next_node);
+                    }
+                }
+            }
+            
+            // Atomic decrement
+            int remaining = --ctx->active_tasks;
+            if (remaining == 0) {
+                 std::lock_guard<std::mutex> lk(ctx->state_mutex);
+                 ctx->cv.notify_all();
             }
         }
         
-        if (!was_processed) {
-            // Sum gradients
-            Tensor grad = grads[0];
-            for (size_t i = 1; i < grads.size(); ++i) {
-                grad = operator+(grad, grads[i]);
-            }
-            // Apply (this calls GradAccumulator::apply which sets grad_ in AutogradMeta)
-            // operator() handles any node-level hooks registered on GradAccumulator
-            (*node_ptr)({grad});
+        static void schedule(std::shared_ptr<BackwardContext> ctx, Node* node) {
+            ctx->active_tasks++;
+            static utils::ThreadPool& pool = get_pool();
+            pool.enqueue(TaskFunctor{ctx, node});
         }
+        
+        static utils::ThreadPool& get_pool() {
+             static utils::ThreadPool pool(std::thread::hardware_concurrency());
+             return pool;
+        }
+    };
+    
+    // Kickoff
+    TaskFunctor::schedule(ctx, root_fn.get());
+    
+    // Wait for completion
+    {
+        std::unique_lock<std::mutex> lk(ctx->state_mutex);
+        ctx->cv.wait(lk, [&] { return ctx->active_tasks.load() == 0; });
+    }
+}
+
+// =============================================================================
+// Main Backward Dispatcher
+// =============================================================================
+
+void backward(const Tensor& root, const Tensor* grad_output) {
+    if (!root.requires_grad()) {
+        throw std::runtime_error("backward: tensor does not require gradients");
+    }
+
+    // 1. Initialize Root Gradient
+    Tensor root_grad;
+    bool is_scalar = root.ndim() == 0 || root.numel() == 1;
+    if (grad_output) {
+        root_grad = *grad_output;
+    } else if (is_scalar) {
+        root_grad = Tensor::ones(root.shape(), TensorOptions()
+            .with_dtype(root.dtype())
+            .with_device(root.device()));
+    } else {
+        throw std::runtime_error("backward: non-scalar requires grad_output");
+    }
+
+    // 2. Dispatch to sequential or parallel backend based on execution mode
+    ExecutionMode mode = get_execution_mode();
+    
+    if (mode == ExecutionMode::SEQUENTIAL) {
+        backward_sequential(root, root_grad);
+    } else {
+        backward_parallel(root, root_grad);
     }
 }
 

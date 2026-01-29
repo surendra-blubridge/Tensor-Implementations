@@ -15,9 +15,23 @@ LLVM_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/llvm
 LLVM_BUILD_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/build
 NOVA_DIR = $(CURDIR)/Nova-Compiler
 
-CPPFLAGS = -Iinclude -I/usr/local/cuda/include -I$(MLIR_DIR)/include -I$(LLVM_DIR)/include -I$(LLVM_BUILD_DIR)/include -I$(LLVM_BUILD_DIR)/tools/mlir/include -I$(NOVA_DIR)/include -I$(NOVA_DIR)/build/include -DWITH_CUDA 
-CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -Wno-unused-parameter -g -fopenmp
-NVCCFLAGS = -std=c++20 -Xcompiler="-fPIC" -arch=sm_86 -g --expt-relaxed-constexpr
+# =============================================================================
+# CUDA auto-detection (Ubuntu + Arch portable)
+# =============================================================================
+CUDA_NVCC := $(shell which nvcc 2>/dev/null)
+
+ifeq ($(CUDA_NVCC),)
+$(error nvcc not found. CUDA toolkit is not installed or not in PATH)
+endif
+
+CUDA_ROOT := $(shell dirname $(shell dirname $(CUDA_NVCC)))
+CUDA_INC  := $(CUDA_ROOT)/include
+CUDA_LIB  := $(CUDA_ROOT)/lib64
+
+
+CPPFLAGS = -Iinclude -I$(MLIR_DIR)/include -I$(LLVM_DIR)/include -I$(LLVM_BUILD_DIR)/include -I$(LLVM_BUILD_DIR)/tools/mlir/include -I$(NOVA_DIR)/include -I$(NOVA_DIR)/build/include -I$(CUDA_INC) -DWITH_CUDA 
+CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -Wno-unused-parameter -g -O3 -fopenmp
+NVCCFLAGS = -std=c++20 -Xcompiler="-fPIC" -arch=sm_86 -g -O3 --expt-relaxed-constexpr
 
 LLVM_BIN = $(LLVM_BUILD_DIR)/bin
 LLVM_CONFIG = $(LLVM_BIN)/llvm-config
@@ -38,7 +52,7 @@ LDFLAGS += -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToTosa \
            -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToArith \
            -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToLinalg
 
-LDLIBS = -lcudart -lcuda -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
+LDLIBS = -lcudart -lcuda -lcublas -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
 
 # =============================================================================
 # File Discovery (Automatic)
@@ -119,3 +133,22 @@ rebuild:
 clean:
 	@echo "--- Cleaning up build files ---"
 	rm -rf $(OBJDIR) $(TARGET_A) $(TARGET_SO) 
+
+.PHONY: run-folder
+run-folder: $(TARGET_SO)
+	@if [ -z "$(FOLDER)" ]; then \
+		echo "ERROR: Please specify a folder to run."; \
+		echo "Usage: make run-folder FOLDER=Tests/path/to/folder"; \
+		exit 1; \
+	fi
+	@echo "--- Running all tests in: $(FOLDER) ---"
+	@for file in $(FOLDER)/*.cpp; do \
+		if [ ! -f "$$file" ]; then continue; fi; \
+		echo "\n---------------------------------------------------------"; \
+		echo "Running: $$file"; \
+		echo "---------------------------------------------------------"; \
+		$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o snippet_runner "$$file" $(LDFLAGS) -ltensor $(LDLIBS) || exit 1; \
+		./snippet_runner || exit 1; \
+	done
+	@rm -f snippet_runner
+	@echo "\n✅ All tests in $(FOLDER) passed!" 

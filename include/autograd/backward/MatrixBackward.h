@@ -25,6 +25,11 @@ public:
 
     const Tensor& saved_a() const { return saved_a_; }
     const Tensor& saved_b() const { return saved_b_; }
+    
+    void release_saved_variables() override {
+        saved_a_ = Tensor();  // Release reference
+        saved_b_ = Tensor();
+    }
 };
 
 } // namespace autograd

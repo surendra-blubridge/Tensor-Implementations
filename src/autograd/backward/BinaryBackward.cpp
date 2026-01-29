@@ -18,6 +18,19 @@ static Tensor reduce_to_shape(const Tensor& grad, const Shape& target_shape) {
     
     std::vector<int64_t> dims_to_sum;
     
+    // 1. Handle prepended dimensions (e.g., [B, T, C] vs [C])
+    for (int64_t i = 0; i < grad_ndim - target_ndim; ++i) {
+        dims_to_sum.push_back(i);
+    }
+    
+    // 2. Handle dimensions that were broadcasted from 1 to N
+    for (int64_t i = 0; i < target_ndim; ++i) {
+        int64_t grad_dim_idx = i + (grad_ndim - target_ndim);
+        if (target_shape.dims[i] == 1 && grad.shape().dims[grad_dim_idx] > 1) {
+            dims_to_sum.push_back(grad_dim_idx);
+        }
+    }
+    
     if (!dims_to_sum.empty()) {
         res = reduce_sum(res, dims_to_sum, true);
     }
@@ -85,7 +98,7 @@ std::vector<Tensor> SubBackward::apply(std::vector<Tensor>&& grads) {
     const Tensor& grad_output = grads[0];
     
     // grad_a = grad_output, grad_b = -grad_output
-    Tensor neg_grad = grad_output * -1.0f;
+    Tensor neg_grad = grad_output * -1.0;
     return {reduce_to_shape(grad_output, saved_a_.shape()), 
             reduce_to_shape(neg_grad, saved_b_.shape())};
 }
@@ -108,7 +121,7 @@ std::vector<Tensor> DivBackward::apply(std::vector<Tensor>&& grads) {
     Tensor grad_a = grad_output / saved_b_;
     
     // grad_b = -grad_output * a / b^2
-    Tensor term1 = grad_output * -1.0f;
+    Tensor term1 = grad_output * -1.0;
     Tensor term2 = term1 * saved_a_;
     Tensor b_sq = saved_b_ * saved_b_;
     Tensor grad_b = term2 / b_sq;

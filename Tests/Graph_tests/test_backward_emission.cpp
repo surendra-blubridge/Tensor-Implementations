@@ -39,7 +39,7 @@ int main() {
     auto output = autograd::gelu(h3_bias);
     
     // MSE Loss
-    auto target = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int64).with_device(Device::CUDA));
+    auto target = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int32).with_device(Device::CUDA));
     auto loss = autograd::sparse_cross_entropy_loss(output, target);
     
     // Compile with backward pass

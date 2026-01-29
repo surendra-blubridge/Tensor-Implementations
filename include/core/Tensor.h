@@ -165,9 +165,12 @@ namespace OwnTensor
         bool is_cuda() const;
 
         Tensor to_bool() const;
+        Tensor pin_memory() const; //✨✨✨
         //#######################################################
         // Memory Info
         //#######################################################
+        
+        static int64_t get_active_tensor_count() { return TensorImpl::get_active_count(); }
 
         size_t nbytes() const;
         size_t grad_nbytes() const;
@@ -281,6 +284,7 @@ namespace OwnTensor
         void display(int prec) const;
 
         Tensor clone() const;
+        Tensor detach() const;
         Tensor& copy_(const Tensor& src);
         Tensor as_type(Dtype new_dtype) const;
 

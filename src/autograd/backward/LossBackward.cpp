@@ -5,6 +5,10 @@
 #include <iostream>
 #include <stdexcept>
 
+#ifdef WITH_CUDA
+#include "ops/helpers/LossKernels.h"
+#endif
+
 namespace OwnTensor {
 namespace autograd {
 
@@ -22,17 +26,22 @@ std::vector<Tensor> MSELossBackward::apply(std::vector<Tensor>&& grads) {
     
     const Tensor& grad_output = grads[0];
     
-    // grad_pred = 2 * (pred - target) / numel * grad_output
-    Tensor diff = saved_pred_ - saved_target_;
-    float scale = 2.0f / static_cast<float>(numel_);
-    
-    // Get scalar grad_output value
-    float grad_val = 1.0f;
-    if (grad_output.numel() == 1) {
-        grad_val = *grad_output.data<float>();
+    // TODO: Fused kernel needed (AUTOGRAD RELATED ONLY)
+    Tensor grad_pred;
+    if (grad_output.device().is_cuda() && grad_output.dtype() == Dtype::Float32) {
+         grad_pred = Tensor(saved_pred_.shape(), grad_output.opts());
+         const Tensor& g_out = (grad_output.device().is_cpu()) ? grad_output.to(saved_pred_.device()) : grad_output;
+         cuda::mse_loss_backward_cuda(g_out.data<float>(), saved_pred_.data<float>(), saved_target_.data<float>(), grad_pred.data<float>(), numel_);
+    } else {
+         float scale = 2.0f / static_cast<float>(numel_);
+         float grad_val = 1.0f;
+         if (grad_output.numel() == 1) {
+             grad_val = *grad_output.data<float>();
+         }
+
+         Tensor diff = saved_pred_ - saved_target_;
+         grad_pred = diff * (scale * grad_val);
     }
-    
-    Tensor grad_pred = diff * (scale * grad_val);
     
     return {grad_pred};
 }
@@ -51,26 +60,30 @@ std::vector<Tensor> MAELossBackward::apply(std::vector<Tensor>&& grads) {
     
     const Tensor& grad_output = grads[0];
     
-    // grad_pred = sign(pred - target) / numel * grad_output
-    Tensor diff = saved_pred_ - saved_target_;
-    Tensor zero = Tensor::zeros(diff.shape(), 
-        TensorOptions().with_dtype(diff.dtype()).with_device(diff.device()));
-    Tensor ones = Tensor::ones(diff.shape(),
-        TensorOptions().with_dtype(diff.dtype()).with_device(diff.device()));
-    Tensor neg_ones = ones * -1.0f;
-    
-    // sign(x) = 1 if x > 0, -1 if x < 0, 0 if x == 0
-    Tensor sign_diff = where(diff > zero, ones, where(diff < zero, neg_ones, zero));
-    
-    float scale = 1.0f / static_cast<float>(numel_);
-    
-    // Get scalar grad_output value
-    float grad_val = 1.0f;
-    if (grad_output.numel() == 1) {
-        grad_val = *grad_output.data<float>();
+    // TODO: Fused kernel needed (AUTOGRAD RELATED ONLY)
+    Tensor grad_pred;
+    if (grad_output.device().is_cuda() && grad_output.dtype() == Dtype::Float32) {
+         grad_pred = Tensor(saved_pred_.shape(), grad_output.opts());
+         const Tensor& g_out = (grad_output.device().is_cpu()) ? grad_output.to(saved_pred_.device()) : grad_output;
+         cuda::mae_loss_backward_cuda(g_out.data<float>(), saved_pred_.data<float>(), saved_target_.data<float>(), grad_pred.data<float>(), numel_);
+    } else {
+         float scale = 1.0f / static_cast<float>(numel_);
+         float grad_val = 1.0f;
+         if (grad_output.numel() == 1) {
+             grad_val = *grad_output.data<float>();
+         }
+
+         Tensor diff = saved_pred_ - saved_target_;
+         Tensor zero = Tensor::zeros(diff.shape(), 
+             TensorOptions().with_dtype(diff.dtype()).with_device(diff.device()));
+         Tensor ones = Tensor::ones(diff.shape(),
+             TensorOptions().with_dtype(diff.dtype()).with_device(diff.device()));
+         Tensor neg_ones = ones * -1.0f;
+         
+         // sign(x) = 1 if x > 0, -1 if x < 0, 0 if x == 0
+         Tensor sign_diff = where(diff > zero, ones, where(diff < zero, neg_ones, zero));
+         grad_pred = sign_diff * (scale * grad_val);
     }
-    
-    Tensor grad_pred = sign_diff * (scale * grad_val);
     
     return {grad_pred};
 }
@@ -91,21 +104,26 @@ std::vector<Tensor> BCELossBackward::apply(std::vector<Tensor>&& grads) {
     
     // BCE: L = -mean(target * log(pred) + (1-target) * log(1-pred))
     // grad_pred = (-target/pred + (1-target)/(1-pred)) / numel
-    Tensor ones = Tensor::ones(saved_pred_.shape(),
-        TensorOptions().with_dtype(saved_pred_.dtype()).with_device(saved_pred_.device()));
-    
-    Tensor term1 = saved_target_ / saved_pred_ * -1.0f;
-    Tensor term2 = (ones - saved_target_) / (ones - saved_pred_);
-    
-    float scale = 1.0f / static_cast<float>(numel_);
-    
-    // Get scalar grad_output value
-    float grad_val = 1.0f;
-    if (grad_output.numel() == 1) {
-        grad_val = *grad_output.data<float>();
+    // TODO: Fused kernel needed (AUTOGRAD RELATED ONLY)
+    Tensor grad_pred;
+    if (grad_output.device().is_cuda() && grad_output.dtype() == Dtype::Float32) {
+         grad_pred = Tensor(saved_pred_.shape(), grad_output.opts());
+         const Tensor& g_out = (grad_output.device().is_cpu()) ? grad_output.to(saved_pred_.device()) : grad_output;
+         cuda::bce_loss_backward_cuda(g_out.data<float>(), saved_pred_.data<float>(), saved_target_.data<float>(), grad_pred.data<float>(), numel_);
+    } else {
+         float scale = 1.0f / static_cast<float>(numel_);
+         float grad_val = 1.0f;
+         if (grad_output.numel() == 1) {
+             grad_val = *grad_output.data<float>();
+         }
+
+         Tensor ones = Tensor::ones(saved_pred_.shape(),
+             TensorOptions().with_dtype(saved_pred_.dtype()).with_device(saved_pred_.device()));
+         
+         Tensor term1 = saved_target_ / saved_pred_ * -1.0f;
+         Tensor term2 = (ones - saved_target_) / (ones - saved_pred_);
+         grad_pred = (term1 + term2) * (scale * grad_val);
     }
-    
-    Tensor grad_pred = (term1 + term2) * (scale * grad_val);
     
     return {grad_pred};
 }
@@ -126,6 +144,23 @@ std::vector<Tensor> CCELossBackward::apply(std::vector<Tensor>&& grads) {
     
     // CCE: L = -mean(sum(target * log(pred), dim=1))
     // grad_pred = -target / pred / numel
+    if (saved_pred_.device().is_cuda() && saved_pred_.dtype() == Dtype::Float32) {
+         Tensor grad_pred = Tensor::zeros(saved_pred_.shape(), saved_pred_.opts());
+         int64_t num_classes = saved_pred_.shape().dims.back();
+         int64_t batch_size = saved_pred_.numel() / num_classes;
+         
+         const Tensor& g_out = (grad_output.device().is_cpu()) ? grad_output.to(saved_pred_.device()) : grad_output;
+         
+         cuda::categorical_cross_entropy_backward_cuda(
+             g_out.data<float>(),
+             saved_pred_.data<float>(),
+             saved_target_.data<float>(),
+             grad_pred.data<float>(),
+             batch_size, num_classes
+         );
+         return {grad_pred};
+    }
+
     Tensor grad_pred = saved_target_ / saved_pred_ * -1.0f;
     
     float scale = 1.0f / static_cast<float>(numel_);
@@ -157,11 +192,15 @@ std::vector<Tensor> SparseCrossEntropyLossBackward::apply(std::vector<Tensor>&& 
     
     const Tensor& grad_output = grads[0];
     
-    // Get scalar grad_output value - must transfer to CPU if on CUDA
+    // Get scalar grad_output value efficiently
     float grad_val = 1.0f;
     if (grad_output.numel() == 1) {
-        Tensor grad_cpu = grad_output.device().is_cpu() ? grad_output : grad_output.to_cpu();
-        grad_val = *grad_cpu.data<float>();
+        if (grad_output.device().is_cpu()) {
+            grad_val = *grad_output.data<float>();
+        } else {
+            // Read scalar directly from GPU - single cudaMemcpy is faster than tensor copy
+            cudaMemcpy(&grad_val, grad_output.data<float>(), sizeof(float), cudaMemcpyDeviceToHost);
+        }
     }
     
     // Handle both 2D [N, C] and 3D [B, T, C] logits
@@ -224,44 +263,55 @@ std::vector<Tensor> SparseCrossEntropyLossBackward::apply(std::vector<Tensor>&& 
         }
         std::cout << "SparseCrossEntropyLossBackward complete" << std::endl;
     } else {
-        // CUDA: transfer to CPU, compute, transfer back
-        Tensor logits_cpu = logits_2d.to_cpu();
-        Tensor targets_cpu = saved_targets_.to_cpu();
-        Tensor grad_cpu = Tensor::zeros(logits_2d.shape(), 
-            TensorOptions().with_dtype(saved_logits_.dtype()));
+        // CUDA: Use optimized CUDA kernel
+        #ifdef WITH_CUDA
+        grad_logits_2d = Tensor::zeros(logits_2d.shape(), opts);
         
-        const float* logits_data = logits_cpu.data<float>();
-        float* grad_data = grad_cpu.data<float>();
+        float scale = grad_val / static_cast<float>(batch_size_);
         
-        for (int64_t i = 0; i < batch_size_; ++i) {
-            float max_val = logits_data[i * num_classes_];
-            for (int64_t c = 1; c < num_classes_; ++c) {
-                max_val = std::max(max_val, logits_data[i * num_classes_ + c]);
+        // Dispatch based on dtype
+        if (logits_2d.dtype() == Dtype::Float32) {
+            if (saved_targets_.dtype() == Dtype::UInt16) {
+                cuda::sparse_cross_entropy_backward_cuda<float, uint16_t>(
+                    logits_2d.data<float>(),
+                    saved_targets_.data<uint16_t>(),
+                    grad_logits_2d.data<float>(),
+                    batch_size_,
+                    num_classes_,
+                    scale,
+                    0  // default stream
+                );
+            } else if (saved_targets_.dtype() == Dtype::Int64) {
+                cuda::sparse_cross_entropy_backward_cuda<float, int64_t>(
+                    logits_2d.data<float>(),
+                    saved_targets_.data<int64_t>(),
+                    grad_logits_2d.data<float>(),
+                    batch_size_,
+                    num_classes_,
+                    scale,
+                    0
+                );
+            } else if (saved_targets_.dtype() == Dtype::Int32) {
+                cuda::sparse_cross_entropy_backward_cuda<float, int32_t>(
+                    logits_2d.data<float>(),
+                    saved_targets_.data<int32_t>(),
+                    grad_logits_2d.data<float>(),
+                    batch_size_,
+                    num_classes_,
+                    scale,
+                    0
+                );
+            } else {
+                throw std::runtime_error("SparseCrossEntropyLossBackward: unsupported target dtype for CUDA");
             }
-            
-            float sum_exp = 0.0f;
-            std::vector<float> exp_vals(num_classes_);
-            for (int64_t c = 0; c < num_classes_; ++c) {
-                exp_vals[c] = std::exp(logits_data[i * num_classes_ + c] - max_val);
-                sum_exp += exp_vals[c];
-            }
-            
-            int64_t target_class = 0;
-            if (targets_cpu.dtype() == Dtype::Int64) {
-                target_class = targets_cpu.data<int64_t>()[i];
-            } else if (targets_cpu.dtype() == Dtype::UInt16) {
-                target_class = static_cast<int64_t>(targets_cpu.data<uint16_t>()[i]);
-            }
-            
-            float scale = grad_val / static_cast<float>(batch_size_);
-            for (int64_t c = 0; c < num_classes_; ++c) {
-                float softmax_val = exp_vals[c] / sum_exp;
-                float one_hot = (c == target_class) ? 1.0f : 0.0f;
-                grad_data[i * num_classes_ + c] = (softmax_val - one_hot) * scale;
-            }
+        } else {
+            throw std::runtime_error("SparseCrossEntropyLossBackward: only Float32 supported for CUDA");
         }
         
-        grad_logits_2d = grad_cpu.to(saved_logits_.device());
+        // No sync needed - kernel will complete before next operation uses grad_logits_2d
+        #else
+        throw std::runtime_error("CUDA not available but tensor is on CUDA device");
+        #endif
     }
     
     // Reshape gradient back to original shape if needed

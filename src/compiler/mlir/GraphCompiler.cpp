@@ -9,6 +9,9 @@
 #include "autograd/backward/BinaryBackward.h"
 #include "autograd/Variable.h"
 #include "core/TensorImpl.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+#include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <stack>
 #include <set>
@@ -113,9 +116,7 @@ Compiled GraphCompiler::compile(const Tensor& output,
                                const std::vector<Tensor>& params,
                                const CompileOptions& opts) {
     std::unordered_map<TensorImpl*, int> tensorToArg;
-    std::cout << "[DEBUG] Starting captureGraph..." << std::endl;
     auto [plan, sortedNodes] = captureGraph(output, inputs, params, tensorToArg);
-    std::cout << "[DEBUG] captureGraph completed. Plan steps: " << plan.steps.size() << ", Sorted nodes: " << sortedNodes.size() << std::endl;
 
     if (opts.include_backward) {
         BackwardEmitter backwardEmitter(plan);
@@ -133,12 +134,10 @@ Compiled GraphCompiler::compile(const Tensor& output,
         backwardEmitter.set_grad_slot(output.grad_fn().get(), out_slot);
         
         // Traverse in reverse topological order (Output -> Inputs)
-        std::cout << "[DEBUG] Starting backward emission..." << std::endl;
         for (auto it = sortedNodes.rbegin(); it != sortedNodes.rend(); ++it) {
             // std::cout << "[DEBUG] Emitting backward for node: " << (*it)->name() << std::endl;
             backwardEmitter.emitBackward(*it);
         }
-        std::cout << "[DEBUG] Backward emission completed." << std::endl;
 
         // Add output gradient (dz/dz)
         plan.out_slots.push_back(out_slot);
@@ -171,9 +170,7 @@ Compiled GraphCompiler::compile(const Tensor& output,
     }
 
     MLIREmitter emitter;
-    std::cout << "[DEBUG] Emitting MLIR module..." << std::endl;
     auto [module, mlirStr] = emitter.emitModule(plan);
-    std::cout << "[DEBUG] MLIR emission completed." << std::endl;
 
     Compiled c;
     c.mlir_source = mlirStr;
@@ -184,18 +181,27 @@ Compiled GraphCompiler::compile(const Tensor& output,
     // Run optimization pipeline in-memory
     if (c.mlir_module) {
         try {
-            std::cout << "[DEBUG] Starting NovaCompilerAPI optimization..." << std::endl;
             mlir::nova::NovaCompilerAPI compiler;
             mlir::nova::CompilerOptions options;
             options.runFullPipeline = true;
-            options.device = opts.target_device;
+            options.device = (opts.target_device == "cuda") ? "gpu" : "cpu";
             
-            auto compileResult = compiler.compileString(c.mlir_source, "", options);
-            if (compileResult.success) {
-                c.mlir_source = compileResult.output;
+            llvm::LLVMContext llvmContext;
+            auto llvmModule = compiler.compileToLLVMModule(*c.mlir_module, llvmContext, options);
+            
+            if (llvmModule) {
+                std::string llvmIR;
+                llvm::raw_string_ostream os(llvmIR);
+                llvmModule->print(os, nullptr);
+                os.flush();
+                
+                // For now, we still store it in mlir_source but it's actually LLVM IR
+                // We'll need to update compileToExecutable to handle this.
+                c.mlir_source = llvmIR;
+                c.is_optimized = true;
                 c.is_optimized = true;
             } else {
-                std::cerr << "Warning: NovaCompilerAPI pipeline failed: " << compileResult.errorMessage << "\n";
+                std::cerr << "Warning: NovaCompilerAPI pipeline failed\n";
             }
         } catch (const std::exception& e) {
             std::cerr << "Warning: NovaCompilerAPI integration failed: " << e.what() << "\n";

@@ -23,6 +23,7 @@ public:
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
 
     const Tensor& saved_input() const { return saved_input_; }
+    void release_saved_variables() override { saved_input_ = Tensor(); }
 };
 
 /**
@@ -42,6 +43,7 @@ public:
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
 
     const Tensor& saved_input() const { return saved_input_; }
+    void release_saved_variables() override { saved_input_ = Tensor(); }
 };
 
 /**
@@ -61,6 +63,7 @@ public:
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
 
     const Tensor& saved_output() const { return saved_output_; }
+    void release_saved_variables() override { saved_output_ = Tensor(); }
 };
 
 /**
@@ -82,6 +85,7 @@ public:
 
     const Tensor& saved_output() const { return saved_output_; }
     int64_t dim() const { return dim_; }
+    void release_saved_variables() override { saved_output_ = Tensor(); }
 };
 
 } // namespace autograd

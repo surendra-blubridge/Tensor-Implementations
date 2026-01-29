@@ -50,7 +50,7 @@ void test_losses() {
 
     // SCE
     auto logits = Tensor::ones(Shape{{1, 4}}, TensorOptions().with_req_grad(true));
-    auto targets_sce = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int64));
+    auto targets_sce = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int32));
     auto sce = autograd::sparse_cross_entropy_loss(logits, targets_sce);
     auto compiled_sce = compiler.compile(sce, {targets_sce}, {logits}, opts);
     std::cout << "SCE Loss MLIR:\n" << compiled_sce.mlir_source << std::endl;

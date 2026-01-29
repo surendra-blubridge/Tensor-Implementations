@@ -129,6 +129,10 @@ private:
 
    std::unordered_map<void*, Tensor> m_;             // First moment
    std::unordered_map<void*, Tensor> v_;             // Second moment
+
+ public:
+    float get_lr() const { return alpha_; }
+    void set_lr(float lr) { alpha_ = lr; }
 };
 
 } // namespace nn
@@ -143,5 +147,5 @@ private:
  * @param max_norm Maximum allowed gradient norm
  * @return The original global norm before clipping
  */
-float clip_grad_norm_(std::vector<Tensor*>& params, float max_norm);
+float clip_grad_norm_(std::vector<Tensor*>& params, float max_norm, float norm_type = 2.0f, bool error_if_nonfinite = false);
 } // namespace OwnTensor

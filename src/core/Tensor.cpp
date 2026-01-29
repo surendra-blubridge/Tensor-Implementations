@@ -9,6 +9,7 @@
 #include "device/AllocatorRegistry.h"
 #include "device/DeviceTransfer.h"
 #include "device/Device.h"
+#include "device/PinnedCPUAllocator.h"
 #include "core/Views/ViewUtils.h"
 #include "ops/helpers/ConditionalOps.h"
 #include "dtype/DtypeTraits.h"
@@ -86,26 +87,16 @@ namespace OwnTensor
                    Shape shape,
                    Stride stride,
                    size_t offset) {
-        // Create new Storage that shares the data from the original
-        // CRITICAL FIX: Use DataPtrDeleter() with nullptr allocator to prevent double-free.
-        // The view does NOT own the memory; the original TensorImpl does.
-        // Warning: Original tensor must outlive this view!
-        Storage shared_storage = Storage(
-            DataPtr(impl->mutable_storage().data_ptr(), DataPtrDeleter(nullptr)), // No-op deleter
-            impl->storage().nbytes(),
-            impl->storage().dtype(),
-            impl->storage().device(),
-            impl->storage().allocator() // Keep track of allocator for info, but don't use for deletion
-        );
-        
-        // Create new TensorImpl with shared storage but different metadata
+        // Create new TensorImpl with shared storage
+        // Now safely shares the intrusive_ptr<Storage>
         impl_ = make_intrusive<TensorImpl>(
-            std::move(shared_storage),
+            impl->storage_ptr(),
             shape,
             stride,
             offset,
             impl->dtype(),
-            impl->device()
+            impl->device(),
+            impl // Pass base_impl to keep original alive (for views)
         );
 
         // CRITICAL FIX: Hold reference to base implementation to prevent use-after-free
@@ -401,6 +392,27 @@ namespace OwnTensor
         }
     }
 
+    Tensor Tensor::detach() const {
+        if (!impl_) {
+            throw std::runtime_error("detach: tensor is not initialized");
+        }
+        
+        // Create new TensorImpl sharing the same storage
+        // But with NO base_impl, NO autograd meta, NO required grad
+        // The new tensor is a leaf node detached from the graph
+        auto new_impl = make_intrusive<TensorImpl>(
+            impl_->storage_ptr(),
+            impl_->sizes(),
+            impl_->strides(),
+            impl_->storage_offset(),
+            impl_->dtype(),
+            impl_->device()
+            // base_impl defaults to empty
+        );
+        
+        return Tensor(std::move(new_impl));
+    }
+
     Tensor& Tensor::copy_(const Tensor& src) {
         if (!impl_ || !src.impl_) {
             throw std::runtime_error("copy_: tensor is not initialized");
@@ -544,6 +556,53 @@ namespace OwnTensor
 
     Tensor Tensor::to_cuda(int device_index) const {
         return to(DeviceIndex(Device::CUDA, device_index));
+    }
+
+    Tensor Tensor::pin_memory() const {
+        if (!impl_) {
+            throw std::runtime_error("pin_memory: tensor is not initialized");
+        }
+
+        // If active device is CUDA, typically we return the tensor as-is (PyTorch behavior)
+        // or a copy. PyTorch's pin_memory() on CUDA tensor does nothing (returns self).
+        if (is_cuda()) {
+            return *this;
+        }
+
+        // Check if already using pinned allocator? 
+        // We can't easily check unless we store Allocator type or check pointer range.
+        // For now, always re-allocate to be safe and ensure it IS pinned.
+        
+        // Ensure contiguous
+        Tensor self_contig = is_contiguous() ? *this : contiguous();
+        
+        Allocator* pinned_alloc = AllocatorRegistry::get_pinned_cpu_allocator();
+        size_t nbytes_val = self_contig.nbytes();
+
+        // Create Storage with Pinned Allocator
+        auto storage = make_intrusive<Storage>(nbytes_val, self_contig.dtype(), DeviceIndex(Device::CPU), pinned_alloc);
+
+        // Create TensorImpl with Pinned Storage
+        auto pinned_impl = make_intrusive<TensorImpl>(
+            std::move(storage),
+            self_contig.shape(),
+            self_contig.stride(),
+            0,
+            self_contig.dtype(),
+            DeviceIndex(Device::CPU)
+        );
+
+        Tensor pinned_tensor(pinned_impl);
+        
+        // Copy data (CPU -> CPU Pinned) using standard copy or pinned memcpy
+        // pinned_alloc->memcpy can use cudaMemcpyHostToHost but standard copy is fine?
+        // Let's use standard copy via copy_memory or just memcpy.
+        // We already have a fast way:
+        if (nbytes_val > 0) {
+            std::memcpy(pinned_tensor.data(), self_contig.data(), nbytes_val);
+        }
+        
+        return pinned_tensor;        
     }
 
     bool Tensor::is_cpu() const {
@@ -962,6 +1021,31 @@ template const complex128_t* Tensor::grad<complex128_t>() const;
 
         
         return new_tensor;
+    }
+
+    // Specialization for fill with bool (Moved from header)
+    template<>
+    void Tensor::fill<bool>(bool value) {
+        if (dtype() != Dtype::Bool) {
+            throw std::runtime_error("Fill bool: dtype must be Bool");
+        }
+
+        uint8_t fill_value = value ? 1 : 0;
+
+        if (device().is_cpu()) {
+            uint8_t* data = reinterpret_cast<uint8_t*>(this->data());
+            std::memset(data, fill_value, numel());
+        } else {
+            // For GPU
+            #ifdef WITH_CUDA
+            std::vector<uint8_t> temp_data(numel(), fill_value);
+            device::copy_memory(data(), device().device,
+                            temp_data.data(), Device::CPU,
+                            numel() * sizeof(uint8_t));
+             #else
+             throw std::runtime_error("CUDA not enabled");
+             #endif
+        }
     }
 
 } // namespace OwnTensor

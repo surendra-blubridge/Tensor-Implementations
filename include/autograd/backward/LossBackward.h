@@ -118,6 +118,11 @@ public:
     const Tensor& saved_targets() const { return saved_targets_; }
     int64_t batch_size() const { return batch_size_; }
     int64_t num_classes() const { return num_classes_; }
+    
+    void release_saved_variables() override {
+        saved_logits_ = Tensor();
+        saved_targets_ = Tensor();
+    }
 };
 
 } // namespace autograd
