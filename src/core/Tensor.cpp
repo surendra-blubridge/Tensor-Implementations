@@ -108,6 +108,9 @@ namespace OwnTensor
             impl->device()
         );
 
+        // CRITICAL FIX: Hold reference to base implementation to prevent use-after-free
+        impl_->set_base_impl(impl);
+
         if (impl->requires_grad()) {
             impl_->set_requires_grad(true);
         }

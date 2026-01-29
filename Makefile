@@ -9,13 +9,36 @@ LIBDIR := lib
 TARGET_A := $(LIBDIR)/libtensor.a
 TARGET_SO := $(LIBDIR)/libtensor.so
 
-CPPFLAGS = -Iinclude -I/usr/local/cuda/include -DWITH_CUDA 
-CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -g -fopenmp
+# MLIR/LLVM Configuration (Adjust paths as needed)
+MLIR_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/mlir
+LLVM_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/llvm
+LLVM_BUILD_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/build
+NOVA_DIR = $(CURDIR)/Nova-Compiler
+
+CPPFLAGS = -Iinclude -I/usr/local/cuda/include -I$(MLIR_DIR)/include -I$(LLVM_DIR)/include -I$(LLVM_BUILD_DIR)/include -I$(LLVM_BUILD_DIR)/tools/mlir/include -I$(NOVA_DIR)/include -I$(NOVA_DIR)/build/include -DWITH_CUDA 
+CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -Wno-unused-parameter -g -fopenmp
 NVCCFLAGS = -std=c++20 -Xcompiler="-fPIC" -arch=sm_86 -g --expt-relaxed-constexpr
 
+LLVM_BIN = $(LLVM_BUILD_DIR)/bin
+LLVM_CONFIG = $(LLVM_BIN)/llvm-config
+
 RPATH = -Xlinker -rpath -Xlinker '$$ORIGIN/lib'
-LDFLAGS = -L/usr/local/cuda/lib64 -L$(LIBDIR) $(RPATH)
-LDLIBS = -lcudart -ltbb -lcurand
+LDFLAGS = -L/usr/local/cuda/lib64 -L$(LIBDIR) -L$(LLVM_BUILD_DIR)/lib -L$(NOVA_DIR)/build/lib -L$(NOVA_DIR)/build/lib/API -L$(NOVA_DIR)/build/lib/Dialect/nova -L$(NOVA_DIR)/build/lib/Pipeline -L$(NOVA_DIR)/build/lib/Transforms -L$(NOVA_DIR)/build/lib/Transforms/Affine -L$(NOVA_DIR)/build/lib/Runtime/Core -L$(NOVA_DIR)/build/lib/Runtime/Executor $(RPATH)
+
+# MLIR Libraries (Commonly needed ones)
+# Link all MLIR libraries found in the build directory
+MLIR_LIBS := $(patsubst $(LLVM_BUILD_DIR)/lib/lib%.a, -l%, $(wildcard $(LLVM_BUILD_DIR)/lib/libMLIR*.a))
+
+# Nova Libraries
+NOVA_LIBS = -lNovaCompilerAPI -lMLIRNova -lNovaPipelines -lCompilerTransforms -lAffineTransforms -lNovaRuntimeCore -lNovaRuntimeExecutor \
+            -lMLIRNovaToTosaTransforms -lMLIRNovaToArithTransforms -lMLIRNovaToLinalgTransforms
+
+# Additional Library Paths for Translation Libraries
+LDFLAGS += -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToTosa \
+           -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToArith \
+           -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToLinalg
+
+LDLIBS = -lcudart -lcuda -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
 
 # =============================================================================
 # File Discovery (Automatic)

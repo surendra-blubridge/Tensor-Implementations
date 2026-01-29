@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <queue>
 #include <stdexcept>
-#include<iostream>
+#include "ops/UnaryOps/Reduction.h"
 namespace OwnTensor {
 namespace autograd {
 
@@ -141,7 +141,7 @@ void backward(const Tensor& root, const Tensor* grad_output) {
         
         // Apply backward function (operator() handles hooks)
         std::vector<Tensor> input_grads = (*node_ptr)({grad});
-        
+
         // Distribute gradients to next edges
         const auto& edges = node_ptr->next_edges();
         for (size_t i = 0; i < edges.size() && i < input_grads.size(); ++i) {

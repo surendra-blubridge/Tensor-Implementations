@@ -4,6 +4,7 @@
 #include "ops/UnaryOps/Reduction.h"
 #include <stdexcept>
 #include <vector>
+#include <iostream>
 
 namespace OwnTensor {
 namespace autograd {
@@ -16,23 +17,6 @@ static Tensor reduce_to_shape(const Tensor& grad, const Shape& target_shape) {
     int64_t target_ndim = target_shape.dims.size();
     
     std::vector<int64_t> dims_to_sum;
-    
-    // 1. Handle rank mismatch (leading dimensions)
-    if (grad_ndim > target_ndim) {
-        for (int64_t i = 0; i < grad_ndim - target_ndim; ++i) {
-            dims_to_sum.push_back(i);
-        }
-    }
-    
-    // 2. Handle broadcasting in shared dimensions
-    for (int64_t i = 0; i < target_ndim; ++i) {
-        int64_t target_dim_idx = target_ndim - 1 - i;
-        int64_t grad_dim_idx = grad_ndim - 1 - i;
-        
-        if (target_shape.dims[target_dim_idx] == 1 && grad.shape().dims[grad_dim_idx] > 1) {
-            dims_to_sum.push_back(grad_dim_idx);
-        }
-    }
     
     if (!dims_to_sum.empty()) {
         res = reduce_sum(res, dims_to_sum, true);

@@ -15,6 +15,9 @@ namespace autograd {
  * This is the shared helper for all autograd operations.
  */
 Edge get_grad_edge(Tensor& tensor);
+inline int device_to_int(DeviceIndex device) {
+    return device.is_cuda() ? 1 : 0;
+}
 
 // =============================================================================
 // UNARY OPERATION TEMPLATE
@@ -52,6 +55,8 @@ Tensor make_unary_op(const Tensor& x, ForwardOp&& forward_op, Args&&... backward
         // Set up edge to input
         Tensor& x_mut = const_cast<Tensor&>(x);
         grad_fn->set_next_edge(0, get_grad_edge(x_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
@@ -109,6 +114,8 @@ Tensor make_binary_op(const Tensor& a, const Tensor& b, ForwardOp&& forward_op, 
         if (b.requires_grad()) {
             grad_fn->set_next_edge(1, get_grad_edge(b_mut));
         }
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);

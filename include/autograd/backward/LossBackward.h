@@ -22,6 +22,10 @@ public:
     
     std::string name() const override { return "MSELossBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_pred() const { return saved_pred_; }
+    const Tensor& saved_target() const { return saved_target_; }
+    int64_t numel() const { return numel_; }
 };
 
 /**
@@ -40,6 +44,10 @@ public:
     
     std::string name() const override { return "MAELossBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_pred() const { return saved_pred_; }
+    const Tensor& saved_target() const { return saved_target_; }
+    int64_t numel() const { return numel_; }
 };
 
 /**
@@ -58,6 +66,10 @@ public:
     
     std::string name() const override { return "BCELossBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_pred() const { return saved_pred_; }
+    const Tensor& saved_target() const { return saved_target_; }
+    int64_t numel() const { return numel_; }
 };
 
 /**
@@ -76,6 +88,10 @@ public:
     
     std::string name() const override { return "CCELossBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_pred() const { return saved_pred_; }
+    const Tensor& saved_target() const { return saved_target_; }
+    int64_t numel() const { return numel_; }
 };
 
 /**
@@ -97,6 +113,11 @@ public:
     
     std::string name() const override { return "SparseCrossEntropyLossBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_logits() const { return saved_logits_; }
+    const Tensor& saved_targets() const { return saved_targets_; }
+    int64_t batch_size() const { return batch_size_; }
+    int64_t num_classes() const { return num_classes_; }
 };
 
 } // namespace autograd

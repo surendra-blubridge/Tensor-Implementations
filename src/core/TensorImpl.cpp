@@ -20,7 +20,8 @@ TensorImpl::TensorImpl(Storage&& storage,
       stride_(stride),
       storage_offset_(offset),
       dtype_(dtype),
-      device_(device) {
+      device_(device),
+      base_impl_(nullptr) {
     // autograd_meta_ is nullptr - lazy allocation
 }
 
@@ -29,9 +30,10 @@ TensorImpl::TensorImpl(const Shape& shape,
                        DeviceIndex device,
                        bool requires_grad)
     : shape_(shape),
+      storage_offset_(0),
       dtype_(dtype),
       device_(device),
-      storage_offset_(0) {
+      base_impl_(nullptr) {
     
     // Calculate storage size
     size_t elem_count = 1;

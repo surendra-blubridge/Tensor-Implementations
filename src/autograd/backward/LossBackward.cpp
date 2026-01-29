@@ -2,6 +2,7 @@
 #include "ops/TensorOps.h"
 #include "ops/ScalarOps.h"
 #include "ops/helpers/ConditionalOps.h"
+#include <iostream>
 #include <stdexcept>
 
 namespace OwnTensor {
@@ -218,8 +219,10 @@ std::vector<Tensor> SparseCrossEntropyLossBackward::apply(std::vector<Tensor>&& 
                 float softmax_val = exp_vals[c] / sum_exp;
                 float one_hot = (c == target_class) ? 1.0f : 0.0f;
                 grad_data[i * num_classes_ + c] = (softmax_val - one_hot) * scale;
+                std::cout << "  grad_logits[" << i << "," << c << "] = " << grad_data[i * num_classes_ + c] << std::endl;
             }
         }
+        std::cout << "SparseCrossEntropyLossBackward complete" << std::endl;
     } else {
         // CUDA: transfer to CPU, compute, transfer back
         Tensor logits_cpu = logits_2d.to_cpu();

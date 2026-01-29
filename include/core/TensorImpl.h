@@ -171,6 +171,9 @@ private:
     int64_t storage_offset_;                     // Offset into storage
     Dtype dtype_;                                // Data type
     DeviceIndex device_;                         // Device location
+    
+    // View support: hold reference to base implementation to keep storage alive
+    intrusive_ptr<TensorImpl> base_impl_;
 
 public:
     // ========================================================================
@@ -364,6 +367,20 @@ public:
      */
     void set_storage_offset(int64_t offset) {
         storage_offset_ = offset;
+    }
+    
+    /**
+     * Set base implementation (for views)
+     */
+    void set_base_impl(intrusive_ptr<TensorImpl> base) {
+        base_impl_ = std::move(base);
+    }
+    
+    /**
+     * Get base implementation (may be nullptr)
+     */
+    TensorImpl* base_impl() const {
+        return base_impl_.get();
     }
     
     // ========================================================================

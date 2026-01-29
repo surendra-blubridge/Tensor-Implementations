@@ -21,6 +21,9 @@ public:
     
     std::string name() const override { return "AddBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_a() const { return saved_a_; }
+    const Tensor& saved_b() const { return saved_b_; }
 };
 
 /**
@@ -39,6 +42,9 @@ public:
     
     std::string name() const override { return "MulBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_a() const { return saved_a_; }
+    const Tensor& saved_b() const { return saved_b_; }
 };
 
 /**
@@ -56,6 +62,9 @@ public:
     
     std::string name() const override { return "SubBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_a() const { return saved_a_; }
+    const Tensor& saved_b() const { return saved_b_; }
 };
 
 /**
@@ -74,6 +83,9 @@ public:
     
     std::string name() const override { return "DivBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_a() const { return saved_a_; }
+    const Tensor& saved_b() const { return saved_b_; }
 };
 
 } // namespace autograd

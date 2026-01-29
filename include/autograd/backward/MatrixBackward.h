@@ -22,6 +22,9 @@ public:
     
     std::string name() const override { return "MatmulBackward"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    const Tensor& saved_a() const { return saved_a_; }
+    const Tensor& saved_b() const { return saved_b_; }
 };
 
 } // namespace autograd

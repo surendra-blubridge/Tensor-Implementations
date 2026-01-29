@@ -22,6 +22,8 @@ public:
     
     std::string name() const override { return "GradAccumulator"; }
     std::vector<Tensor> apply(std::vector<Tensor>&& grads) override;
+
+    TensorImpl* leaf_impl() const;
 };
 
 } // namespace autograd

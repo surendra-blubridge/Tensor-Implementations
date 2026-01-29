@@ -59,7 +59,7 @@ std::vector<Tensor> MatmulBackward::apply(std::vector<Tensor>&& grads) {
     // grad_b = a.T @ grad_output
     Tensor b_t = saved_b_.t();
     
-    Tensor grad_a = matmul(grad_output, b_t);
+    Tensor grad_a = OwnTensor::matmul(grad_output, b_t);
     grad_a = reduce_to_shape(grad_a, saved_a_.shape());
     
     Tensor grad_b;
@@ -76,11 +76,11 @@ std::vector<Tensor> MatmulBackward::apply(std::vector<Tensor>&& grads) {
         Tensor g_flat = grad_output.reshape(Shape{{-1, output_dim}});
         
         // [Hidden, BT] @ [BT, C] -> [Hidden, C] (implicitly sums over B*T)
-        grad_b = matmul(a_flat.t(), g_flat);
+        grad_b = OwnTensor::matmul(a_flat.t(), g_flat);
     } else {
         // General case
         Tensor a_t = saved_a_.t();
-        grad_b = matmul(a_t, grad_output);
+        grad_b = OwnTensor::matmul(a_t, grad_output);
         grad_b = reduce_to_shape(grad_b, saved_b_.shape());
     }
     

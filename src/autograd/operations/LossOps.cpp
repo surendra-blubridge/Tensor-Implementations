@@ -21,6 +21,8 @@ Tensor mse_loss(const Tensor& predictions, const Tensor& targets) {
         auto grad_fn = std::make_shared<MSELossBackward>(predictions, targets, predictions.numel());
         Tensor& pred_mut = const_cast<Tensor&>(predictions);
         grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
     }
@@ -39,6 +41,8 @@ Tensor mae_loss(const Tensor& predictions, const Tensor& targets) {
         auto grad_fn = std::make_shared<MAELossBackward>(predictions, targets, predictions.numel());
         Tensor& pred_mut = const_cast<Tensor&>(predictions);
         grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
     }
@@ -68,9 +72,11 @@ Tensor binary_cross_entropy(const Tensor& predictions, const Tensor& targets) {
     
     // Build graph if predictions require grad
     if (predictions.requires_grad()) {
-        auto grad_fn = std::make_shared<BCELossBackward>(clipped_preds, targets, predictions.numel());
+        auto grad_fn = std::make_shared<BCELossBackward>(predictions, targets, predictions.numel());
         Tensor& pred_mut = const_cast<Tensor&>(predictions);
         grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
     }
@@ -100,9 +106,11 @@ Tensor categorical_cross_entropy(const Tensor& predictions, const Tensor& target
     
     // Build graph if predictions require grad
     if (predictions.requires_grad()) {
-        auto grad_fn = std::make_shared<CCELossBackward>(clipped_preds, targets, predictions.numel());
+        auto grad_fn = std::make_shared<CCELossBackward>(predictions, targets, predictions.numel());
         Tensor& pred_mut = const_cast<Tensor&>(predictions);
         grad_fn->set_next_edge(0, get_grad_edge(pred_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
     }
@@ -221,9 +229,11 @@ Tensor sparse_cross_entropy_loss(const Tensor& logits, const Tensor& targets) {
     // Build autograd graph
     if (logits.requires_grad()) {
         auto grad_fn = std::make_shared<SparseCrossEntropyLossBackward>(
-            logits, targets_1d, batch_size, num_classes);
+            logits, targets, batch_size, num_classes);
         Tensor& logits_mut = const_cast<Tensor&>(logits);
         grad_fn->set_next_edge(0, get_grad_edge(logits_mut));
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
         result.set_requires_grad(true);
     }
