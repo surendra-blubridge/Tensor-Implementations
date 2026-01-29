@@ -26,6 +26,10 @@ extern "C" {
         return (void*)module;
     }
 
+    void* mgpuModuleLoadJIT(void* data, int optLevel) {
+        return mgpuModuleLoad(data, 0); // Size not used in cuModuleLoadData
+    }
+
     void mgpuModuleUnload(void* module) {
         cuModuleUnload((CUmodule)module);
     }
@@ -148,20 +152,31 @@ void* compileAndLoad(const std::string& mlir_source, void** out_dl_handle, const
     // Build the compilation command
     std::string temp_ll = obj_file + ".ll";
     std::string cmd;
+    int res = 0;
     
-    if (is_optimized) {
+    // Check if mlir_source is actually LLVM IR (heuristic: starts with ';')
+    bool is_llvm_ir = (!mlir_source.empty() && (mlir_source[0] == ';' || mlir_source.find("target datalayout") != std::string::npos));
+
+    if (is_llvm_ir) {
+        // Already LLVM IR, just write to temp_ll
+        std::ofstream out(temp_ll);
+        out << mlir_source;
+        out.close();
+        res = 0;
+    } else if (is_optimized) {
         // Skip nova-opt if already optimized
         cmd = "cat " + mlir_file + " | " +
               "sed 's/, #nova.device<\"[01]\">//g' | " +
               mlir_translate + " --mlir-to-llvmir > " + temp_ll + " 2> " + base_path + "_compile.log";
+        res = std::system(cmd.c_str());
     } else {
         std::string pipeline = (device == "cuda") ? "--nova-gpu-pipeline" : "--nova-opt-pipeline";
         cmd = nova_bin + " " + mlir_file + " " + pipeline + " | " +
               "sed 's/, #nova.device<\"[01]\">//g' | " +
               mlir_translate + " --mlir-to-llvmir > " + temp_ll + " 2> " + base_path + "_compile.log";
+        res = std::system(cmd.c_str());
     }
     
-    int res = std::system(cmd.c_str());
     if (res != 0) {
         std::cerr << "Error: MLIR to LLVM IR conversion failed. See " << base_path << "_compile.log\n";
         std::cerr << "Command: " << cmd << "\n";

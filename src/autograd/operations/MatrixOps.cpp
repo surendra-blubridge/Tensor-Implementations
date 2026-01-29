@@ -70,7 +70,10 @@ Tensor linear(const Tensor& input, const Tensor& weight, const Tensor& bias) {
             grad_fn->set_next_edge(2, get_grad_edge(bias_mut));
         }
         
+        grad_fn->set_output_meta(result.shape().dims, result.dtype(), device_to_int(result.device()));
+        grad_fn->set_output_tensor(result.unsafeGetTensorImpl());
         result.set_grad_fn(grad_fn);
+        result.set_requires_grad(true);
     }
     
     return result;

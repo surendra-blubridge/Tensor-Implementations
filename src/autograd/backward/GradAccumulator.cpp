@@ -58,7 +58,7 @@ std::vector<Tensor> GradAccumulator::apply(std::vector<Tensor>&& grads) {
 }
 
 TensorImpl* GradAccumulator::leaf_impl() const {
-    return leaf_impl_;
+    return leaf_impl_.get();
 }
 
 } // namespace autograd

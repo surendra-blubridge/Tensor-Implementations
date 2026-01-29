@@ -63,13 +63,16 @@ mlir::RankedTensorType MLIREmitter::createTensorType(
     int device
 ) {
     auto elementType = dtypeToMLIRType(builder, dtype);
+    if (device == 1) {
+        auto deviceAttr = mlir::nova::NovaDeviceAttr::get(context_.get(), mlir::StringAttr::get(context_.get(), "1"));
+        return mlir::RankedTensorType::get(shape, elementType, deviceAttr);
+    }
     return mlir::RankedTensorType::get(shape, elementType);
 }
 
 std::pair<mlir::OwningOpRef<mlir::ModuleOp>, std::string> 
 MLIREmitter::emitModule(const Plan& plan) {
     mlir::OpBuilder builder(context_.get());
-    std::cout << "[DEBUG] MLIREmitter: Creating module..." << std::endl;
     auto module = mlir::ModuleOp::create(builder.getUnknownLoc());
     builder.setInsertionPointToEnd(module.getBody());
 
@@ -90,7 +93,6 @@ MLIREmitter::emitModule(const Plan& plan) {
     std::unordered_map<int, mlir::Value> slotMap;
 
     auto funcType = builder.getFunctionType(inputTypes, {}); // Return types added later
-    std::cout << "[DEBUG] MLIREmitter: Creating function..." << std::endl;
     auto func = builder.create<mlir::func::FuncOp>(builder.getUnknownLoc(), "main1", funcType);
     func->setAttr("llvm.emit_c_interface", builder.getUnitAttr());
     auto entryBlock = func.addEntryBlock();
@@ -109,7 +111,7 @@ MLIREmitter::emitModule(const Plan& plan) {
     auto loc = builder.getUnknownLoc();
 
     for (const auto& step : plan.steps) {
-        std::cout << "[DEBUG] MLIREmitter: Processing step op=" << (int)step.op << " out_slot=" << step.out_slot << std::endl;
+        // std::cout << "[DEBUG] MLIREmitter: Processing step op=" << (int)step.op << " out_slot=" << step.out_slot << std::endl;
         std::vector<mlir::Value> operands;
         for (const auto& arg : step.args) {
             if (std::holds_alternative<ArgInput>(arg)) {
@@ -164,25 +166,25 @@ MLIREmitter::emitModule(const Plan& plan) {
 
         switch (step.op) {
             case OpType::Add:
-                result = builder.create<mlir::nova::AddOp>(loc, resultType, operands[0], operands[1]).getResult();
+                result = builder.create<::mlir::nova::AddOp>(loc, operands[0], operands[1]).getResult();
                 break;
             case OpType::Sub:
-                result = builder.create<mlir::nova::SubOp>(loc, resultType, operands[0], operands[1]).getResult();
+                result = builder.create<::mlir::nova::SubOp>(loc, operands[0], operands[1]).getResult();
                 break;
             case OpType::Mul:
-                result = builder.create<mlir::nova::MulOp>(loc, resultType, operands[0], operands[1]).getResult();
+                result = builder.create<::mlir::nova::MulOp>(loc, operands[0], operands[1]).getResult();
                 break;
             case OpType::Div:
-                result = builder.create<mlir::nova::DivOp>(loc, resultType, operands[0], operands[1]).getResult();
+                result = builder.create<::mlir::nova::DivOp>(loc, operands[0], operands[1]).getResult();
                 break;
             case OpType::Matmul:
                 {
-                    std::cout << "[DEBUG] Creating MatmulOp. Operands: " << operands.size() << std::endl;
+                    // std::cout << "[DEBUG] Creating MatmulOp. Operands: " << operands.size() << std::endl;
                     if (operands.size() < 2) {
                         std::cerr << "[ERROR] MatmulOp requires 2 operands, got " << operands.size() << std::endl;
                     }
                     // Nova Matmul
-                    result = builder.create<mlir::nova::MatmulOp>(loc, resultType, operands[0], operands[1]).getResult();
+                    result = builder.create<::mlir::nova::MatmulOp>(loc, operands[0], operands[1]).getResult();
                 }
                 break;
             case OpType::Constant:
@@ -196,64 +198,62 @@ MLIREmitter::emitModule(const Plan& plan) {
                 {
                     auto axes1 = builder.getI32IntegerAttr(static_cast<int32_t>(step.axis1));
                     auto axes2 = builder.getI32IntegerAttr(static_cast<int32_t>(step.axis2));
-                    result = builder.create<mlir::nova::TransposeOp>(loc, resultType, operands[0], axes1, axes2).getResult();
+                    result = builder.create<::mlir::nova::TransposeOp>(loc, operands[0], axes1, axes2).getResult();
                 }
                 break;
             case OpType::Relu:
-                result = builder.create<mlir::nova::ReluOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::ReluOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Sigmoid:
-                result = builder.create<mlir::nova::SigmoidOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::SigmoidOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Tanh:
-                result = builder.create<mlir::nova::TanhOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::TanhOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Exp:
-                result = builder.create<mlir::nova::ExpOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::ExpOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Log:
-                result = builder.create<mlir::nova::LogOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::LogOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Sign:
-                result = builder.create<mlir::nova::SignOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::SignOp>(loc, operands[0]).getResult();
                 break;
             case OpType::Sum:
-                result = builder.create<mlir::nova::ReduceOp>(
-                    loc, mlir::nova::ReductionKind::SUM, operands[0], resultType, 
-                    /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
+                result = builder.create<::mlir::nova::ReduceOp>(
+                    loc, mlir::nova::ReductionKind::SUM, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
                 ).getResult();
                 break;
             case OpType::Mean:
-                result = builder.create<mlir::nova::ReduceOp>(
-                    loc, mlir::nova::ReductionKind::MEAN, operands[0], resultType, 
-                    /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
+                result = builder.create<::mlir::nova::ReduceOp>(
+                    loc, mlir::nova::ReductionKind::MEAN, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
                 ).getResult();
                 break;
             case OpType::Max:
-                result = builder.create<mlir::nova::ReduceOp>(
-                    loc, mlir::nova::ReductionKind::MAX, operands[0], resultType, 
-                    /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
+                result = builder.create<::mlir::nova::ReduceOp>(
+                    loc, mlir::nova::ReductionKind::MAX, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
                 ).getResult();
+                break;
                 break;
             case OpType::Gather:
                 {
-                    auto axisAttr = builder.getI64IntegerAttr(step.axis);
-                    result = builder.create<mlir::nova::GatherOp>(loc, resultType, operands[0], operands[1], axisAttr).getResult();
+                    auto axisAttr = builder.getI64IntegerAttr(static_cast<int64_t>(step.axis));
+                    result = builder.create<::mlir::nova::GatherOp>(loc, resultType, operands[0], operands[1], axisAttr).getResult();
                 }
                 break;
             case OpType::ScatterAdd:
                 {
-                    auto axisAttr = builder.getI64IntegerAttr(step.axis);
-                    result = builder.create<mlir::nova::ScatterAddOp>(loc, resultType, operands[0], operands[1], operands[2], axisAttr).getResult();
+                    auto axisAttr = builder.getI64IntegerAttr(static_cast<int64_t>(step.axis));
+                    result = builder.create<::mlir::nova::ScatterAddOp>(loc, resultType, operands[0], operands[1], operands[2], axisAttr).getResult();
                 }
                 break;
             case OpType::MSELoss:
                 {
                     auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
-                    auto val = builder.create<mlir::nova::MseOp>(loc, scalarType, operands[0], operands[1]).getResult();
+                    auto val = builder.create<::mlir::nova::MseOp>(loc, scalarType, operands[0], operands[1]).getResult();
                     if (resultType != scalarType) {
                         auto dimsAttr = builder.getI64ArrayAttr({});
-                        result = builder.create<mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
+                        result = builder.create<::mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
                     } else {
                         result = val;
                     }
@@ -262,10 +262,10 @@ MLIREmitter::emitModule(const Plan& plan) {
             case OpType::MAELoss:
                 {
                     auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
-                    auto val = builder.create<mlir::nova::MaeOp>(loc, scalarType, operands[0], operands[1]).getResult();
+                    auto val = builder.create<::mlir::nova::MaeOp>(loc, scalarType, operands[0], operands[1]).getResult();
                     if (resultType != scalarType) {
                         auto dimsAttr = builder.getI64ArrayAttr({});
-                        result = builder.create<mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
+                        result = builder.create<::mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
                     } else {
                         result = val;
                     }
@@ -274,10 +274,10 @@ MLIREmitter::emitModule(const Plan& plan) {
             case OpType::BCE:
                 {
                     auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
-                    auto val = builder.create<mlir::nova::BceOp>(loc, scalarType, operands[0], operands[1]).getResult();
+                    auto val = builder.create<::mlir::nova::BceOp>(loc, scalarType, operands[0], operands[1]).getResult();
                     if (resultType != scalarType) {
                         auto dimsAttr = builder.getI64ArrayAttr({});
-                        result = builder.create<mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
+                        result = builder.create<::mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
                     } else {
                         result = val;
                     }
@@ -286,34 +286,34 @@ MLIREmitter::emitModule(const Plan& plan) {
             case OpType::CCE:
                 {
                     auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
-                    auto val = builder.create<mlir::nova::CceOp>(loc, scalarType, operands[0], operands[1]).getResult();
+                    auto val = builder.create<::mlir::nova::CceOp>(loc, scalarType, operands[0], operands[1]).getResult();
                     if (resultType != scalarType) {
                         auto dimsAttr = builder.getI64ArrayAttr({});
-                        result = builder.create<mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
-                    } else {
-                        result = val;
-                    }
-                }
-                break;
-            case OpType::SparseCrossEntropy:
-                {
-                    auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
-                    auto val = builder.create<mlir::nova::SceOp>(loc, scalarType, operands[1], operands[0]).getResult();
-                    if (resultType != scalarType) {
-                        auto dimsAttr = builder.getI64ArrayAttr({});
-                        result = builder.create<mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
+                        result = builder.create<::mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
                     } else {
                         result = val;
                     }
                 }
                 break;
             case OpType::Gelu:
-                result = builder.create<mlir::nova::GeluOp>(loc, resultType, operands[0]).getResult();
+                result = builder.create<::mlir::nova::GeluOp>(loc, operands[0]).getResult();
+                break;
+            case OpType::SparseCrossEntropy:
+                {
+                    auto scalarType = createTensorType(builder, {}, step.out_meta.dtype, step.out_meta.device);
+                    auto val = builder.create<::mlir::nova::SceOp>(loc, scalarType, operands[1], operands[0]).getResult();
+                    if (resultType != scalarType) {
+                        auto dimsAttr = builder.getI64ArrayAttr({});
+                        result = builder.create<::mlir::nova::BroadcastInDimOp>(loc, resultType, val, dimsAttr).getResult();
+                    } else {
+                        result = val;
+                    }
+                }
                 break;
             case OpType::Softmax:
                 {
                     auto dimAttr = builder.getI32IntegerAttr(static_cast<int32_t>(step.dim));
-                    result = builder.create<mlir::nova::SoftmaxOp>(loc, resultType, operands[0], dimAttr).getResult();
+                    result = builder.create<::mlir::nova::SoftmaxOp>(loc, resultType, operands[0], dimAttr).getResult();
                 }
                 break;
             default:

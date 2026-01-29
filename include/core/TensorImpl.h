@@ -74,9 +74,7 @@ private:
     Dtype dtype_;                                // Data type
     DeviceIndex device_;                         // Device location
     
-    // View support: hold reference to base implementation to keep storage alive
-    intrusive_ptr<TensorImpl> base_impl_;
-
+    
 public:
     // ========================================================================
     // Constructors
