@@ -539,7 +539,6 @@ namespace OwnTensor
         return to(DeviceIndex(Device::CUDA, device_index));
     }
 
-<<<<<<< HEAD
     void Tensor::to_cuda_(int device_index) {
         if (!impl_) {
              throw std::runtime_error("inplace to_cuda_: tensor is not initialized");
@@ -591,8 +590,6 @@ namespace OwnTensor
         #endif
     }
 
-=======
->>>>>>> 7bb4498 (mlir_emitter)
     Tensor Tensor::pin_memory() const {
         if (!impl_) {
             throw std::runtime_error("pin_memory: tensor is not initialized");

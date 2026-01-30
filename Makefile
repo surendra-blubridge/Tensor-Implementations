@@ -27,9 +27,9 @@ CPPFLAGS = -Iinclude -I$(CUDA_INC) -DWITH_CUDA
 CXXFLAGS = -std=c++20 -fPIC -Wall -Wextra -g -O3 -fopenmp
 NVCCFLAGS = -std=c++20 -Xcompiler="-fPIC" -arch=sm_86 -g -O3 --expt-relaxed-constexpr
 # MLIR/LLVM Configuration (Adjust paths as needed)
-MLIR_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/mlir
-LLVM_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/llvm
-LLVM_BUILD_DIR ?= /home/blubridge-037/llvm-projects/llvm-project/build
+MLIR_DIR ?= /home/blubridge-037/Desktop/llvm-project/mlir
+LLVM_DIR ?= /home/blubridge-037/Desktop/llvm-project/llvm
+LLVM_BUILD_DIR ?= /home/blubridge-037/Desktop/llvm-project/build
 NOVA_DIR = $(CURDIR)/Nova-Compiler
 
 # =============================================================================
@@ -71,7 +71,7 @@ LDFLAGS += -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToTosa \
            -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToArith \
            -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToLinalg
 
-LDLIBS = -lcudart -lcuda -lcublas -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
+LDLIBS = -lcudart -lcuda -lcublas -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) -lMLIRTosaDialect -lMLIRTosaTransforms -lMLIRTosaToLinalg -lMLIRTosaToArith -lMLIRTosaToTensor $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
 
 # =============================================================================
 # File Discovery (Automatic)
@@ -137,7 +137,7 @@ run-snippet: $(TARGET_SO)
 		exit 1; \
 	fi
 	@echo "--- Compiling snippet: $(FILE) ---"
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o snippet_runner $(FILE) $(LDFLAGS) -ltensor $(LDLIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o snippet_runner $(FILE) $(LDFLAGS) -ltensor -lMLIRTosaDialect -lMLIRTosaTransforms -lMLIRTosaToLinalg -lMLIRTosaToArith -lMLIRTosaToTensor $(LDLIBS)
 	@echo "\n--- Running snippet_runner ---"
 	./snippet_runner
 	@echo "\n"
@@ -166,7 +166,7 @@ run-folder: $(TARGET_SO)
 		echo "\n---------------------------------------------------------"; \
 		echo "Running: $$file"; \
 		echo "---------------------------------------------------------"; \
-		$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o snippet_runner "$$file" $(LDFLAGS) -ltensor $(LDLIBS) || exit 1; \
+		$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o snippet_runner "$$file" $(LDFLAGS) -ltensor -lMLIRTosaDialect -lMLIRTosaTransforms -lMLIRTosaToLinalg -lMLIRTosaToArith -lMLIRTosaToTensor $(LDLIBS) || exit 1; \
 		./snippet_runner || exit 1; \
 	done
 	@rm -f snippet_runner
