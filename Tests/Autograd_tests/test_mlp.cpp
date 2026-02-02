@@ -13,37 +13,29 @@ int main() {
     TensorOptions req_grad = TensorOptions().with_req_grad(true);
     
     // Layer 1: 4 -> 8
-    Tensor W1(Shape{{4, 8}}, req_grad);
-    W1.fill(0.1f);
-    for (size_t i = 0; i < W1.numel(); ++i) W1.data<float>()[i] += 0.01f * i;
-    
-    Tensor b1(Shape{{8}}, req_grad);
-    b1.fill(0.05f);
+    Tensor W1 = Tensor::full(Shape{{4, 8}}, req_grad, 0.1f);
+    Tensor b1 = Tensor::full(Shape{{8}}, req_grad, 0.05f);
     
     // Layer 2: 8 -> 4
-    Tensor W2(Shape{{8, 4}}, req_grad);
-    W2.fill(0.1f);
-    for (size_t i = 0; i < W2.numel(); ++i) W2.data<float>()[i] += 0.01f * i;
-    
-    Tensor b2(Shape{{4}}, req_grad);
-    b2.fill(0.05f);
+    Tensor W2 = Tensor::full(Shape{{8, 4}}, req_grad, 0.2f);
+    Tensor b2 = Tensor::full(Shape{{4}}, req_grad, 0.1f);
     
     // Layer 3: 4 -> 2
-    Tensor W3(Shape{{4, 2}}, req_grad);
-    W3.fill(0.1f);
-    for (size_t i = 0; i < W3.numel(); ++i) W3.data<float>()[i] += 0.01f * i;
+    Tensor W3 = Tensor::ones(Shape{{4, 2}}, req_grad);
+    W3.data<float>()[0] = 0.5f; // First class weights
+    W3.data<float>()[1] = -0.5f; // Second class weights
     
-    Tensor b3(Shape{{2}}, req_grad);
-    b3.fill(0.05f);
+    Tensor b3 = Tensor::ones(Shape{{2}}, req_grad);
+    b3.data<float>()[0] = 0.1f;
+    b3.data<float>()[1] = -0.1f;
     
-    std::cout << "✓ Parameters initialized deterministically with symmetry breaking\n";
+    std::cout << "✓ Parameters initialized consistently with graph mode\n";
     
     // Input: 1x4
     Tensor x = Tensor::ones(Shape{{1, 4}}, TensorOptions().with_req_grad(false)) * 0.5f;
-    x.data<float>()[0] = 1.0f; // Break symmetry
-    Tensor target = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int64)); // Target class 1
+    Tensor target = Tensor::ones(Shape{{1}}, TensorOptions().with_dtype(Dtype::Int32)); // Target class 1
     
-    std::cout << "✓ Input x (non-symmetric) and target initialized\n\n";
+    std::cout << "✓ Input x and target (Int32) initialized\n\n";
     
     // Forward pass
     std::cout << "Forward pass...\n";

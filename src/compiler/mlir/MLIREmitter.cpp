@@ -247,11 +247,26 @@ MLIREmitter::emitModule(const Plan& plan) {
                     loc, mlir::nova::ReductionKind::MEAN, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
                 ).getResult();
                 break;
-            case OpType::Max:
-                result = builder.create<::mlir::nova::ReduceOp>(
-                    loc, mlir::nova::ReductionKind::MAX, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
-                ).getResult();
+            case OpType::Abs:
+                result = builder.create<::mlir::nova::AbsOp>(loc, operands[0]).getResult();
                 break;
+            case OpType::Max:
+                if (operands.size() == 2) {
+                    result = builder.create<::mlir::nova::MaxOp>(loc, operands[0], operands[1]).getResult();
+                } else {
+                    result = builder.create<::mlir::nova::ReduceOp>(
+                        loc, mlir::nova::ReductionKind::MAX, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
+                    ).getResult();
+                }
+                break;
+            case OpType::Min:
+                if (operands.size() == 2) {
+                    result = builder.create<::mlir::nova::MinOp>(loc, operands[0], operands[1]).getResult();
+                } else {
+                    result = builder.create<::mlir::nova::ReduceOp>(
+                        loc, mlir::nova::ReductionKind::MIN, operands[0], resultType, /*keepdims=*/true, /*dimension=*/llvm::ArrayRef<int64_t>(step.axes), /*ignore_nan=*/false
+                    ).getResult();
+                }
                 break;
             case OpType::Gather:
                 {

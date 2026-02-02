@@ -64,12 +64,13 @@ MLIR_LIBS := $(patsubst $(LLVM_BUILD_DIR)/lib/lib%.a, -l%, $(wildcard $(LLVM_BUI
 
 # Nova Libraries
 NOVA_LIBS = -lNovaCompilerAPI -lMLIRNova -lNovaPipelines -lCompilerTransforms -lAffineTransforms -lNovaRuntimeCore -lNovaRuntimeExecutor \
-            -lMLIRNovaToTosaTransforms -lMLIRNovaToArithTransforms -lMLIRNovaToLinalgTransforms
+            -lMLIRNovaToTosaTransforms -lMLIRNovaToArithTransforms -lMLIRNovaToLinalgTransforms -lMLIRNovaToGpu
 
 # Additional Library Paths for Translation Libraries
 LDFLAGS += -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToTosa \
            -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToArith \
-           -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToLinalg
+           -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToLinalg \
+           -L$(NOVA_DIR)/build/include/Compiler/Translation/NovaToGpu
 
 LDLIBS = -lcudart -lcuda -lcublas -ltbb -lcurand -Xlinker --start-group $(NOVA_LIBS) -lMLIRTosaDialect -lMLIRTosaTransforms -lMLIRTosaToLinalg -lMLIRTosaToArith -lMLIRTosaToTensor $(MLIR_LIBS) $(shell $(LLVM_CONFIG) --libs --system-libs) -Xlinker --end-group
 

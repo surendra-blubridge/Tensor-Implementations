@@ -40,8 +40,8 @@ using Arg = std::variant<ArgInput, ArgParam, ArgSlot, ArgLit>;
 enum class OpType {
     Add, Sub, Mul, Div,
     Matmul, Transpose, Constant,
-    Relu, Sigmoid, Tanh, Exp, Log, Sign,
-    Sum, Mean, Max,
+    Relu, Sigmoid, Tanh, Exp, Log, Sign, Abs,
+    Sum, Mean, Max, Min,
     Gather, ScatterAdd,
     MSELoss, MAELoss, BCE, CCE, SparseCrossEntropy,
     Gelu, Softmax

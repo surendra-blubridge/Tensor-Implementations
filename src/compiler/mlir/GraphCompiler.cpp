@@ -62,6 +62,11 @@ bool Compiled::run(const std::vector<Tensor>& inputs,
         std::cerr << "Error: Function not compiled. Call compileToExecutable() first\n";
         return false;
     }
+
+    if (!aot_context) {
+        std::cerr << "Error: AOT context is null. Compilation likely failed.\n";
+        return false;
+    }
     
     // Ensure tensors are contiguous
     std::vector<Tensor> contiguous_inputs;
@@ -125,9 +130,23 @@ Compiled GraphCompiler::compile(const Tensor& output,
         // Initial gradient of 1.0 for the output
         Step grad_init;
         grad_init.op = OpType::Constant;
-        grad_init.args.push_back(ArgLit{Tensor::ones(output.shape(), output.opts())});
+        
+        // Ensure initial gradient is at least rank-2 to avoid rank mismatch during lowering
+        Shape init_shape = output.shape();
+        if (init_shape.dims.empty()) {
+            init_shape = Shape{{1, 1}};
+        } else if (init_shape.dims.size() == 1) {
+            init_shape = Shape{{1, init_shape.dims[0]}};
+        }
+
+        grad_init.args.push_back(ArgLit{Tensor::ones(init_shape, output.opts())});
         grad_init.out_slot = plan.num_slots++;
-        grad_init.out_meta = plan.steps.back().out_meta; // Same as output
+        
+        // Match meta to standardized shape
+        grad_init.out_meta.shape = init_shape.dims;
+        grad_init.out_meta.dtype = output.dtype();
+        grad_init.out_meta.device = output.device().is_cuda() ? 1 : 0;
+        
         int out_slot = grad_init.out_slot;
         plan.steps.push_back(std::move(grad_init));
 
@@ -143,7 +162,8 @@ Compiled GraphCompiler::compile(const Tensor& output,
         plan.out_slots.push_back(out_slot);
 
         // Add gradients of parameters to outputs
-        for (const auto& param : params) {
+        for (size_t i = 0; i < params.size(); ++i) {
+            const auto& param = params[i];
             if (param.requires_grad()) {
                 auto acc = impl::grad_accumulator(param);
                 if (acc) {

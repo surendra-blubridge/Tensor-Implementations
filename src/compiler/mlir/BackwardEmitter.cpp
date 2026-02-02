@@ -258,29 +258,42 @@ void BackwardEmitter::emitReluBackward(OwnTensor::Node* node, int gy_slot) {
     int x_slot = get_tensor_slot(reluNode->saved_input());
 
     if (x_slot != -999999 && node->next_edge(0).is_valid()) {
-        // grad_x = gy * (x > 0)
-        // Implemented as: grad_x = gy * relu(sign(x))
+        // grad_x = gy * min(relu(x * 1e6), 1.0)
         
-        Step sign;
-        sign.op = OpType::Sign;
-        sign.args.push_back(make_arg(x_slot));
-        int sign_slot = plan_.num_slots++;
-        sign.out_slot = sign_slot;
-        sign.out_meta = get_meta(make_arg(x_slot));
-        plan_.steps.push_back(std::move(sign));
+        // Step 1: scale_x = x * 1e6
+        Step scale;
+        scale.op = OpType::Mul;
+        scale.args.push_back(make_arg(x_slot));
+        scale.args.push_back(ArgLit{Tensor::full(reluNode->saved_input().shape(), reluNode->saved_input().opts(), 1e6f)});
+        int scale_slot = plan_.num_slots++;
+        scale.out_slot = scale_slot;
+        scale.out_meta = get_meta(make_arg(x_slot));
+        plan_.steps.push_back(std::move(scale));
 
-        Step relu;
-        relu.op = OpType::Relu;
-        relu.args.push_back(ArgSlot{sign_slot});
-        int relu_slot = plan_.num_slots++;
-        relu.out_slot = relu_slot;
-        relu.out_meta = get_meta(ArgSlot{sign_slot});
-        plan_.steps.push_back(std::move(relu));
+        // Step 2: mask = relu(scale_x)
+        Step relu_mask;
+        relu_mask.op = OpType::Relu;
+        relu_mask.args.push_back(ArgSlot{scale_slot});
+        int mask_slot = plan_.num_slots++;
+        relu_mask.out_slot = mask_slot;
+        relu_mask.out_meta = get_meta(ArgSlot{scale_slot});
+        plan_.steps.push_back(std::move(relu_mask));
 
+        // Step 3: clipped_mask = min(mask, 1.0)
+        Step min_op;
+        min_op.op = OpType::Min;
+        min_op.args.push_back(ArgSlot{mask_slot});
+        min_op.args.push_back(ArgLit{Tensor::full(reluNode->saved_input().shape(), reluNode->saved_input().opts(), 1.0f)});
+        int clipped_mask_slot = plan_.num_slots++;
+        min_op.out_slot = clipped_mask_slot;
+        min_op.out_meta = get_meta(ArgSlot{mask_slot});
+        plan_.steps.push_back(std::move(min_op));
+
+        // Step 4: grad_x = gy * clipped_mask
         Step mul;
         mul.op = OpType::Mul;
         mul.args.push_back(make_arg(gy_slot));
-        mul.args.push_back(ArgSlot{relu_slot});
+        mul.args.push_back(ArgSlot{clipped_mask_slot});
         mul.out_slot = plan_.num_slots++;
         mul.out_meta = get_meta(make_arg(gy_slot));
         int out_slot = mul.out_slot;
