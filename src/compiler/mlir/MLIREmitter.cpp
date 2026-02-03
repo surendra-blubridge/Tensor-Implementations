@@ -115,7 +115,6 @@ MLIREmitter::emitModule(const Plan& plan) {
     func->setAttr("llvm.emit_c_interface", builder.getUnitAttr());
     auto entryBlock = func.addEntryBlock();
     builder.setInsertionPointToStart(entryBlock);
-    std::cout << "[DEBUG] MLIREmitter: Function created." << std::endl;
 
     // Map inputs and params to slots
     int argIdx = 0;

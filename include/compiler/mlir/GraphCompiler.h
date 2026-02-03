@@ -16,7 +16,7 @@ struct Compiled {
     
     // Execution state
     void* compiled_func = nullptr;
-    std::shared_ptr<void> aot_context;
+    std::shared_ptr<void> jit_context;
     bool is_compiled = false;
     bool is_optimized = false;
     std::string target_device = "cpu";

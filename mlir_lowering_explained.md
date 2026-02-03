@@ -14,7 +14,7 @@ Main components:
 - `Plan`, `Step`, `OpType` – abstract IR for the compiler.
 - `BackwardEmitter` – generates backward Steps into the Plan.
 - `MLIREmitter` – lowers Plan → MLIR.
-- `AOTRuntime` – compiles MLIR to a shared lib and executes it.
+- `JitRuntime` – compiles MLIR to a shared lib and executes it.
 
 ---
 
@@ -274,13 +274,13 @@ context_->loadDialect<mlir::nova::NovaDialect,
 
 ---
 
-## 6. AOTRuntime: Compilation and Execution
+## 6. JitRuntime: Compilation and Execution
 
 **File:**
 
-- `include/compiler/mlir/AOTRuntime.h`
+- `include/compiler/mlir/JitRuntime.h`
 
-### 6.1 AOTContext
+### 6.1 JITContext
 
 ```cpp
 struct ResultMetadata {
@@ -305,7 +305,7 @@ struct AOTContext {
 - `getElementSize(Dtype dtype)` – element size in bytes.
 - `buildMemRefDescriptor(Tensor* tensor, const TensorMetadata& meta)` – builds the descriptor used by the MLIR compiled function (interprets `Tensor` as a memref‑like object).
 - `compileAndLoad(const std::string& mlir_source, void** out_dl_handle, const std::string& device)` – compiles MLIR to a shared library and loads it, returning a function pointer.
-- `storeAOTContext(...)` – stores function pointer, handle, plan, and MLIR source into `AOTContext`.
+- `storeJITContext(...)` – stores function pointer, handle, plan, and MLIR source into `JITContext`.
 - `extern "C" void* ABIAdapter(void** args, void* context_ptr);` – C entrypoint that:
   - converts `Tensor*` arguments into memref descriptors,
   - calls the compiled MLIR function,
@@ -323,13 +323,13 @@ struct AOTContext {
 - Holds:
   - `mlir_source`, `context` (MLIRContext), `mlir_module`, `Plan plan`.
   - `compiled_func` pointer from `compileAndLoad`.
-  - `aot_context` (shared_ptr<void>) from `storeAOTContext`.
+  - `jit_context` (shared_ptr<void>) from `storeJITContext`.
 
 `Compiled::compileToExecutable(device)`:
 
 1. Check `mlir_module` and `mlir_source` exist.
 2. Call `compileAndLoad(mlir_source, &dl_handle, device)`.
-3. Store function pointer, `dl_handle`, and context with `storeAOTContext`.
+3. Store function pointer, `dl_handle`, and context with `storeJITContext`.
 4. Mark `is_compiled = true`.
 
 `Compiled::run(inputs, params, outputs)`:
@@ -340,7 +340,7 @@ struct AOTContext {
 
    ```cpp
    auto* result_tensors = static_cast<std::vector<Tensor>*>(
-       ABIAdapter(exec_inputs.data(), aot_context.get())
+       ABIAdapter(exec_inputs.data(), jit_context.get())
    );
    ```
 
@@ -423,8 +423,8 @@ flowchart TD
 - **Backward emission**:
   - `include/compiler/mlir/BackwardEmitter.h`
   - `src/compiler/mlir/BackwardEmitter.cpp`
-- **AOT runtime**:
-  - `include/compiler/mlir/AOTRuntime.h`
+- **JIT runtime**:
+  - `include/compiler/mlir/JitRuntime.h`
   - (implementations under `Nova-Compiler/` tree)
 - **Dialect**:
   - `Compiler/Dialect/nova/NovaDialect.h`

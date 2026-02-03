@@ -1,5 +1,5 @@
 #include "compiler/mlir/GraphCompiler.h"
-#include "compiler/mlir/AOTRuntime.h"
+#include "compiler/mlir/JitRuntime.h"
 #include "Compiler/API/NovaCompilerAPI.h"
 #include "autograd/Node.h"
 #include "autograd/backward/GradAccumulator.h"
@@ -24,7 +24,7 @@ GraphCompiler::GraphCompiler() = default;
 GraphCompiler::~GraphCompiler() = default;
 
 Compiled::~Compiled() {
-    // AOT context cleanup handled by shared_ptr
+    // JIT context cleanup handled by shared_ptr
 }
 
 bool Compiled::compileToExecutable(const std::string& device) {
@@ -49,7 +49,7 @@ bool Compiled::compileToExecutable(const std::string& device) {
     compiled_func = func_ptr;
     target_device = device;
     
-    storeAOTContext(func_ptr, dl_handle, plan, mlir_source, aot_context);
+    storeJITContext(func_ptr, dl_handle, plan, mlir_source, jit_context);
     is_compiled = true;
     
     return true;
@@ -63,57 +63,12 @@ bool Compiled::run(const std::vector<Tensor>& inputs,
         return false;
     }
 
-    if (!aot_context) {
-        std::cerr << "Error: AOT context is null. Compilation likely failed.\n";
+    if (!jit_context) {
+        std::cerr << "Error: JIT context is null. Compilation likely failed.\n";
         return false;
     }
     
-    // Ensure tensors are contiguous
-    std::vector<Tensor> contiguous_inputs;
-    std::vector<Tensor*> final_inputs;
-    for (const auto& t : inputs) {
-        if (!t.is_contiguous()) {
-            contiguous_inputs.push_back(t.contiguous());
-            final_inputs.push_back(&contiguous_inputs.back());
-        } else {
-            final_inputs.push_back(const_cast<Tensor*>(&t));
-        }
-    }
-    
-    std::vector<Tensor> contiguous_params;
-    contiguous_params.reserve(params.size());
-    std::vector<Tensor*> final_params;
-    for (const auto& t : params) {
-        if (!t.is_contiguous()) {
-            contiguous_params.push_back(t.contiguous());
-            final_params.push_back(&contiguous_params.back());
-        } else {
-            final_params.push_back(const_cast<Tensor*>(&t));
-        }
-    }
-    
-    std::vector<void*> exec_inputs;
-    exec_inputs.reserve(final_inputs.size() + final_params.size());
-    for (auto* t : final_inputs) exec_inputs.push_back(t);
-    for (auto* t : final_params) exec_inputs.push_back(t);
-    
-    auto* result_tensors = static_cast<std::vector<Tensor>*>(
-        ABIAdapter(exec_inputs.data(), aot_context.get())
-    );
-    
-    if (!result_tensors) return false;
-    
-    for (auto& tensor : *result_tensors) {
-        // Move scalar CUDA results to CPU
-        if (tensor.is_cuda() && tensor.shape().dims.empty()) {
-            outputs.push_back(tensor.to_cpu());
-        } else {
-            outputs.push_back(std::move(tensor));
-        }
-    }
-    
-    delete result_tensors;
-    return true;
+    return executeJIT(static_cast<JITContext*>(jit_context.get()), inputs, params, outputs);
 }
 
 Compiled GraphCompiler::compile(const Tensor& output,

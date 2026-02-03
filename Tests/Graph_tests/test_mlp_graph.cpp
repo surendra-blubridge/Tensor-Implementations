@@ -67,9 +67,9 @@ int main() {
     std::cout << "✓ Compilation successful\n" << std::endl;
 
     // DEBUG: Print MLIR source
-    // std::cout << "--- MLIR Source ---" << std::endl;
-    // std::cout << compiled.mlir_source << std::endl;
-    // std::cout << "-------------------" << std::endl;
+    std::cout << "--- MLIR Source ---" << std::endl;
+    std::cout << compiled.mlir_source << std::endl;
+    std::cout << "-------------------" << std::endl;
     
     // Execute
     std::cout << "Executing compiled function...\n";
